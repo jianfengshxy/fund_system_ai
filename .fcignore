@@ -1,6 +1,7 @@
 frontend/
 templates/
 .git/
+.github/
 .vscode/
 node_modules/
 venv/

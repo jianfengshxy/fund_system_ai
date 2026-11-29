@@ -1,0 +1,82 @@
+name: Deploy To Aliyun FC
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-fund-system-ai
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install "pytest>=8.0.0"
+
+      - name: Syntax check (compileall)
+        run: python -m compileall -q src app.py fc_api.py index.py
+
+      - name: Handler import check
+        run: pytest -q test/unit/test_task_handlers_import.py
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Serverless Devs
+        run: npm install -g @serverless-devs/s@3.1.10
+
+      - name: Configure Aliyun credentials
+        env:
+          ALIYUN_ACCESS_KEY_ID: ${{ secrets.ALIYUN_ACCESS_KEY_ID }}
+          ALIYUN_ACCESS_KEY_SECRET: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
+          ALIYUN_ACCOUNT_ID: ${{ secrets.ALIYUN_ACCOUNT_ID }}
+        run: |
+          if [ -z "$ALIYUN_ACCESS_KEY_ID" ] || [ -z "$ALIYUN_ACCESS_KEY_SECRET" ]; then
+            echo "::error::缺少 ALIYUN_ACCESS_KEY_ID / ALIYUN_ACCESS_KEY_SECRET，无法部署"
+            exit 1
+          fi
+          s config add \
+            --AccessKeyID "$ALIYUN_ACCESS_KEY_ID" \
+            --AccessKeySecret "$ALIYUN_ACCESS_KEY_SECRET" \
+            --AccountID "$ALIYUN_ACCOUNT_ID" \
+            -a default -f
+          s config get -a default
+
+      - name: Materialize s.yaml
+        env:
+          S_YAML: ${{ secrets.S_YAML }}
+        run: |
+          if [ -z "$S_YAML" ]; then
+            echo "::error::缺少 S_YAML secret，无法部署"
+            exit 1
+          fi
+          printf '%s\n' "$S_YAML" > s.yaml
+          python -c "import sys, yaml; doc = yaml.safe_load(open('s.yaml', encoding='utf-8')) or {}; res = doc.get('resources') or {}; print('s.yaml 解析成功，函数数 =', len(res)); sys.exit(0 if res else 1)"
+
+      - name: Preview changes
+        run: s plan -a default
+
+      - name: Deploy to Aliyun FC
+        run: s deploy -a default -y

@@ -5,6 +5,7 @@ templates/
 node_modules/
 venv/
 .venv/
+.venv310/
 .python-version
 .DS_Store
 **/.DS_Store

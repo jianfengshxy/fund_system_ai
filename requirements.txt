@@ -3,4 +3,5 @@ flask-cors
 mysql-connector-python==9.4.0
 PyMySQL==1.1.0
 requests==2.31.0
+brotli
 PyYAML==6.0.2

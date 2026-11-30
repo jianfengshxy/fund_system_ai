@@ -76,13 +76,61 @@ def test_has_buy_submission_on_dates_ignores_failed_trade(monkeypatch):
     monkeypatch.setattr(
         service_module,
         "get_asset_list_of_sub",
-        lambda user, sub_account_no: [],
+        lambda user, sub_account_no: [
+            SimpleNamespace(
+                fund_code="012734",
+                fund_name="测试基金",
+                on_way_transaction_count=1,
+                available_vol=0.0,
+                asset_value=0.0,
+            )
+        ],
     )
 
     result = service_module.has_buy_submission_on_dates(
         user=SimpleNamespace(account="13052919137"),
         sub_account_no="10005780",
         fund_code="012734",
+        trans_date=datetime.date(2026, 11, 27),
+    )
+
+    assert result is None
+
+
+def test_has_buy_submission_on_dates_ignores_canceled_trade_even_if_asset_is_on_way(monkeypatch):
+    """撤回交易不构成有效提交，不应再被资产在途数误判为在途。"""
+    from src.service.公共服务 import trade_guard_service as service_module
+
+    canceled_trade = _build_trade(
+        fund_code="012735",
+        app_state_text="已撤单",
+        business_type="活期宝转入基金",
+        strike_start_date="2026-11-27 10:21:09",
+    )
+
+    monkeypatch.setattr(
+        service_module,
+        "get_trades_list",
+        lambda *args, **kwargs: [canceled_trade],
+    )
+    monkeypatch.setattr(
+        service_module,
+        "get_asset_list_of_sub",
+        lambda user, sub_account_no: [
+            SimpleNamespace(
+                fund_code="012735",
+                fund_name="测试基金",
+                on_way_transaction_count=1,
+                available_vol=0.0,
+                asset_value=0.0,
+            )
+        ],
+    )
+
+    result = service_module.has_buy_submission_on_dates(
+        user=SimpleNamespace(account="13052919137"),
+        sub_account_no="10005780",
+        fund_code="012735",
         trans_date=datetime.date(2026, 11, 27),
     )
 

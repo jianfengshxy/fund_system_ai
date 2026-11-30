@@ -109,6 +109,25 @@ def _is_failed_trade(t) -> bool:
     failed_phrases = ("失败", "废单", "作废", "拒绝")
     return any(p in text for p in failed_phrases)
 
+def _matches_guard_window(
+    t,
+    trans_date: datetime.date,
+    include_redeem: bool = True,
+) -> bool:
+    """
+    判断交易是否落在守卫检查窗口内。
+
+    仅关注指定交易日 0:00-15:00 的买入/赎回申请。
+    """
+    trade_dt = _get_trade_datetime(t)
+    if not trans_date or not trade_dt:
+        return False
+    if trade_dt.date() != trans_date:
+        return False
+    if not (datetime.time(0, 0, 0) <= trade_dt.time() <= datetime.time(15, 0, 0)):
+        return False
+    return _is_buy_trade(t) or (include_redeem and _is_redeem_trade(t))
+
 def _get_trade_date(t) -> Optional[datetime.date]:
     cand = (
         getattr(t, "apply_work_day", None)
@@ -214,6 +233,9 @@ def has_buy_submission_on_dates(
     """
     查询同一基金在指定日期是否存在“有效提交”记录（排除撤单/失败）。
     命中则返回该条交易对象，否则返回 None。
+
+    若同日仅存在失败/撤回记录，则视为“无有效提交”，
+    不再回退到资产 on_way_transaction_count 兜底。
     """
     try:
         trades = get_trades_list(user, sub_account_no=sub_account_no,fund_code=fund_code, date_type="5") 
@@ -236,21 +258,26 @@ def has_buy_submission_on_dates(
 
     # 过滤出在 trans_date 日期0点到15:00点之间发生的交易（排除已撤单）
     filtered_trades = []
+    invalid_trades = []
     for t in trades:
-        trade_dt = _get_trade_datetime(t)
-        if not trans_date or not trade_dt:
+        if not _matches_guard_window(t, trans_date, include_redeem=include_redeem):
             continue
-        if trade_dt.date() == trans_date:
-            if trade_dt.time() >= datetime.time(0, 0, 0) and trade_dt.time() <= datetime.time(15, 0, 0):
-                if not _is_canceled_trade(t) and not _is_failed_trade(t):
-                    if not (_is_buy_trade(t) or (include_redeem and _is_redeem_trade(t))):
-                        continue
-                    filtered_trades.append(t)
+        if _is_canceled_trade(t) or _is_failed_trade(t):
+            invalid_trades.append(t)
+            continue
+        filtered_trades.append(t)
     
     logger.info(f"时间过滤后: trans_date={trans_date}, 0:00-15:00时间段内的有效交易记录数={len(filtered_trades)}") 
     
     if filtered_trades:
         return filtered_trades[0]
+
+    if invalid_trades:
+        logger.info(
+            f"时间过滤后: trans_date={trans_date}, 命中失败/撤回交易记录数={len(invalid_trades)}，"
+            "不回退资产在途数兜底"
+        )
+        return None
 
     asset = _find_sub_account_asset(user, sub_account_no, fund_code)
     on_way_count = _get_on_way_trade_count(asset)

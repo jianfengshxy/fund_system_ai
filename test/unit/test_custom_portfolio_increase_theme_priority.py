@@ -72,7 +72,11 @@ def test_custom_increase_prefers_same_theme_representative_across_different_indi
     monkeypatch.setattr(service_module, "ensure_user_fresh", lambda user, *args, **kwargs: user)
     monkeypatch.setattr(service_module, "get_asset_list_of_sub", lambda *args, **kwargs: (assets, asset_meta))
     monkeypatch.setattr(service_module, "get_all_fund_info", lambda _user, fund_code: fund_info_map.get(fund_code))
-    monkeypatch.setattr(service_module, "calc_estimated_change", lambda fi: (0.0, "估值测试"))
+    monkeypatch.setattr(
+        service_module,
+        "calc_estimated_profit_rate",
+        lambda current_profit_rate, fund_info: (current_profit_rate, 0.0, "估值测试"),
+    )
     monkeypatch.setattr(service_module, "nav5_gate", lambda *args, **kwargs: True)
     monkeypatch.setattr(service_module, "is_trading_time", lambda *args, **kwargs: True)
     monkeypatch.setattr(

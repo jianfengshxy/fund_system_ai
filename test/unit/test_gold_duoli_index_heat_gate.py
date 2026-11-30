@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from src.service.公共服务.estimated_profit_service import compound_profit_rate
+
 
 def _setup_common_monkeypatch(
     monkeypatch,
@@ -29,7 +31,15 @@ def _setup_common_monkeypatch(
     monkeypatch.setattr(service_module, "get_sub_account_asset_by_name", lambda user, sub_account_name: [asset])
     monkeypatch.setattr(service_module, "has_buy_submission_on_dates", lambda *args, **kwargs: False)
     monkeypatch.setattr(service_module, "get_all_fund_info", lambda user, fund_code: fund_info)
-    monkeypatch.setattr(service_module, "calc_estimated_change", lambda current_fund_info: (estimated_change, "估值测试"))
+    monkeypatch.setattr(
+        service_module,
+        "calc_estimated_profit_rate",
+        lambda current_profit_rate, fund_info: (
+            compound_profit_rate(current_profit_rate, estimated_change),
+            estimated_change,
+            "估值测试",
+        ),
+    )
     monkeypatch.setattr(service_module, "nav5_gate", lambda *args, **kwargs: nav5_gate_result)
     monkeypatch.setattr(service_module, "check_hqb_risk_allowed", lambda user, threshold=None: True)
     monkeypatch.setattr(

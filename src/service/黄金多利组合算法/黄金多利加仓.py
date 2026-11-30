@@ -27,7 +27,7 @@ from src.service.交易管理.购买基金 import commit_order
 from src.service.公共服务.trade_guard_service import has_buy_submission_on_dates
 from src.service.基金信息.基金信息 import get_all_fund_info
 from src.service.公共服务.nav_gate_service import nav5_gate
-from src.service.公共服务.estimated_profit_service import calc_estimated_change
+from src.service.公共服务.estimated_profit_service import calc_estimated_profit_rate
 from src.service.公共服务.risk_control_service import check_hqb_risk_allowed
 from src.service.公共服务.fund_theme_group_service import (
     get_primary_theme as _shared_get_primary_theme,

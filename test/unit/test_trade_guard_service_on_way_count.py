@@ -55,3 +55,67 @@ def test_has_buy_submission_on_dates_falls_back_to_asset_on_way_count(monkeypatc
     )
 
     assert result is asset
+
+
+def test_has_buy_submission_on_dates_ignores_failed_trade(monkeypatch):
+    """失败的交易（受理失败(支付失败)）不构成有效提交，不应阻断次日补投。"""
+    from src.service.公共服务 import trade_guard_service as service_module
+
+    failed_trade = _build_trade(
+        fund_code="012734",
+        app_state_text="受理失败(支付失败)",
+        business_type="活期宝转入基金",
+        strike_start_date="2026-11-27 14:51:09",
+    )
+
+    monkeypatch.setattr(
+        service_module,
+        "get_trades_list",
+        lambda *args, **kwargs: [failed_trade],
+    )
+    monkeypatch.setattr(
+        service_module,
+        "get_asset_list_of_sub",
+        lambda user, sub_account_no: [],
+    )
+
+    result = service_module.has_buy_submission_on_dates(
+        user=SimpleNamespace(account="13052919137"),
+        sub_account_no="10005780",
+        fund_code="012734",
+        trans_date=datetime.date(2026, 11, 27),
+    )
+
+    assert result is None
+
+
+def test_has_buy_submission_on_dates_counts_successful_trade(monkeypatch):
+    """成功的交易仍应被识别为有效提交。"""
+    from src.service.公共服务 import trade_guard_service as service_module
+
+    successful_trade = _build_trade(
+        fund_code="004371",
+        app_state_text="申请成功",
+        business_type="卖出回活期宝(极速)",
+        strike_start_date="2026-11-27 14:59:04",
+    )
+
+    monkeypatch.setattr(
+        service_module,
+        "get_trades_list",
+        lambda *args, **kwargs: [successful_trade],
+    )
+    monkeypatch.setattr(
+        service_module,
+        "get_asset_list_of_sub",
+        lambda user, sub_account_no: [],
+    )
+
+    result = service_module.has_buy_submission_on_dates(
+        user=SimpleNamespace(account="13052919137"),
+        sub_account_no="10005780",
+        fund_code="004371",
+        trans_date=datetime.date(2026, 11, 27),
+    )
+
+    assert result is successful_trade

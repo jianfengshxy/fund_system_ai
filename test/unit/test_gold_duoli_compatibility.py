@@ -299,7 +299,11 @@ def test_service_increase_gold_funds_bypasses_hqb_limit_when_disabled(monkeypatc
         ),
     )
     monkeypatch.setattr(service_module, "nav5_gate", lambda *args, **kwargs: True)
-    monkeypatch.setattr(service_module, "calc_estimated_change", lambda fund_info: (0.0, "估值平"))
+    monkeypatch.setattr(
+        service_module,
+        "calc_estimated_profit_rate",
+        lambda current_profit_rate, fund_info: (current_profit_rate, 0.0, "估值平"),
+    )
     monkeypatch.setattr(
         service_module,
         "commit_order",

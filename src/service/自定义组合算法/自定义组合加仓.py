@@ -19,7 +19,7 @@ from src.common.constant import DEFAULT_USER
 from src.service.公共服务.nav_gate_service import nav5_gate
 from src.service.公共服务.trade_time_service import is_trading_time
 from src.common.logger import get_logger
-from src.service.公共服务.estimated_profit_service import calc_estimated_change
+from src.service.公共服务.estimated_profit_service import calc_estimated_profit_rate
 from src.API.登录接口.login import ensure_user_fresh
 from src.service.公共服务.fund_theme_group_service import get_theme_group_key_and_label
 

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from src.service.公共服务.estimated_profit_service import compound_profit_rate
+
 
 def _build_theme(*, sec_code: str, sec_name: str, isshow: bool = True, corr_1y: float = 0.0):
     return SimpleNamespace(
@@ -63,8 +65,12 @@ def _setup_module(monkeypatch, *, assets, fund_info_map, estimated_change_map):
     monkeypatch.setattr(service_module, "get_all_fund_info", lambda user, fund_code: fund_info_map.get(fund_code))
     monkeypatch.setattr(
         service_module,
-        "calc_estimated_change",
-        lambda current_fund_info: (estimated_change_map.get(current_fund_info.fund_name, 0.0), "估值测试"),
+        "calc_estimated_profit_rate",
+        lambda current_profit_rate, fund_info: (
+            compound_profit_rate(current_profit_rate, estimated_change_map.get(fund_info.fund_name, 0.0)),
+            estimated_change_map.get(fund_info.fund_name, 0.0),
+            "估值测试",
+        ),
     )
     monkeypatch.setattr(service_module, "nav5_gate", lambda *args, **kwargs: True)
     monkeypatch.setattr(service_module, "check_hqb_risk_allowed", lambda user, threshold=None: True)

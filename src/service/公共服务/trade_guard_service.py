@@ -96,6 +96,19 @@ def _is_canceled_trade(t) -> bool:
     text = f"{state}{remark}"
     return ("撤单" in text) or ("撤销" in text) or ("已撤" in text) or ("撤" in text)
 
+def _is_failed_trade(t) -> bool:
+    """
+    判断交易是否处于失败状态（如“受理失败(支付失败)”）。
+
+    失败交易的资金并未实际划出/成交，不构成在途交易，
+    也不应阻断次日对同一基金的补投。
+    """
+    state = (getattr(t, "app_state_text", None) or getattr(t, "status", None) or "")
+    remark = (getattr(t, "remark", None) or getattr(t, "busin_remark", None) or "")
+    text = f"{state}{remark}"
+    failed_phrases = ("失败", "废单", "作废", "拒绝")
+    return any(p in text for p in failed_phrases)
+
 def _get_trade_date(t) -> Optional[datetime.date]:
     cand = (
         getattr(t, "apply_work_day", None)
@@ -199,7 +212,7 @@ def has_buy_submission_on_dates(
     include_redeem: bool = True,
 ):
     """
-    查询同一基金在指定日期是否存在“有效提交”记录（排除撤单）。
+    查询同一基金在指定日期是否存在“有效提交”记录（排除撤单/失败）。
     命中则返回该条交易对象，否则返回 None。
     """
     try:
@@ -229,7 +242,7 @@ def has_buy_submission_on_dates(
             continue
         if trade_dt.date() == trans_date:
             if trade_dt.time() >= datetime.time(0, 0, 0) and trade_dt.time() <= datetime.time(15, 0, 0):
-                if not _is_canceled_trade(t):
+                if not _is_canceled_trade(t) and not _is_failed_trade(t):
                     if not (_is_buy_trade(t) or (include_redeem and _is_redeem_trade(t))):
                         continue
                     filtered_trades.append(t)

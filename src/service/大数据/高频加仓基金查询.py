@@ -173,6 +173,9 @@ def query_frequent_index_funds(
             continue
         try:
             fund_info = get_all_fund_info(user, fund_code)
+            if fund_info is not None and getattr(fund_info, "can_purchase", True) is False:
+                logger.info(f"Skip {fund_name}({fund_code}): 已停止销售/暂停申购")
+                continue
             actual_sub_type = getattr(fund_info, "fund_sub_type", None) if fund_info else None
             if fund_sub_type and fund_sub_type != actual_sub_type:
                 logger.info(f"Skip {fund_name}({fund_code}): fund_sub_type={actual_sub_type} mismatch")

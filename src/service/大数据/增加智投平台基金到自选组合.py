@@ -264,6 +264,12 @@ def _select_best_tracking_a_share_c_fund(
         fund_info = _get_cached_fund_info(user, fund_code, fund_info_cache)
         if not fund_info:
             continue
+        if getattr(fund_info, "can_purchase", True) is False:
+            logger.info(
+                f"[{index_code}] 跳过基金 {fund_code} "
+                f"{str(getattr(fund, 'SHORTNAME', '') or '').strip()}: 已停止销售/暂停申购"
+            )
+            continue
 
         fund_type = str(getattr(fund_info, "fund_type", "") or "").strip()
         fund_sub_type = str(getattr(fund_info, "fund_sub_type", "") or "").strip()

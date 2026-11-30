@@ -16,6 +16,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from src.domain.fund.fund_investment_indicator import FundInvestmentIndicator
 from src.db.fund_investment_indicator_repository_impl import FundInvestmentIndicatorRepositoryImpl
+from src.service.公共服务.fund_sale_status_filter_service import is_fund_purchasable
 
 
 def select_low_position_indicators(
@@ -204,14 +205,14 @@ def select_low_position_indicators(
         "volatility", "nav_5day_avg",
         "tracking_index", "update_time", "fund_type"
     ]
+    unpurchasable_codes = set()
     for ind in indicators:
         latest_row = latest_map.get(ind.fund_code)
         if latest_row:
-            if latest_row.get("update_date") != max_date_window:
-                logger.info(
-                    f"[低位筛选] 使用全表最新记录覆盖: {ind.fund_name}({ind.fund_code}) "
-                    f"窗口最新={max_date_window} != 全表最新={latest_row.get('update_date')}"
-                )
+            logger.info(
+                f"[低位筛选] 使用全表最新记录覆盖: {ind.fund_name}({ind.fund_code}) "
+                f"窗口最新={max_date_window} != 全表最新={latest_row.get('update_date')}"
+            )
             for f in fields_to_update:
                 val = latest_row.get(f, None)
                 try:
@@ -225,6 +226,10 @@ def select_low_position_indicators(
         try:
             from src.service.基金信息.基金信息 import get_all_fund_info
             fund_info = get_all_fund_info(user, ind.fund_code)
+            if fund_info and not is_fund_purchasable(fund_info)[0]:
+                unpurchasable_codes.add(str(ind.fund_code))
+                logger.info(f"[低位筛选] 剔除 {ind.fund_name}({ind.fund_code}): 已停止销售/暂停申购")
+                continue
             if fund_info:
                 if getattr(fund_info, "rank_100day", None) is not None:
                     ind.rank_100day = fund_info.rank_100day
@@ -288,6 +293,9 @@ def select_low_position_indicators(
 
     filtered = []
     for ind in indicators:
+        if str(ind.fund_code) in unpurchasable_codes:
+            logger.info(f"[剔除] {ind.fund_name}({ind.fund_code}) 已停止销售/暂停申购")
+            continue
         ok, reason = check_and_reason(ind)
         count = counts_map.get(ind.fund_code, 0)
         latest_row = latest_map.get(ind.fund_code)

@@ -14,6 +14,7 @@ from src.API.自选基金.FavorFund import get_favor_groups, add_to_favorites, g
 from src.common.logger import get_logger
 from src.db.database_connection import DatabaseConnection
 from src.service.公共服务.redeem_fee_filter_service import filter_indices_by_tracking_fund_fee
+from src.service.公共服务.fund_sale_status_filter_service import filter_indices_by_tracking_fund_status
 from src.service.资产管理.get_fund_asset_detail import get_sub_account_asset_by_name
 
 logger = get_logger(__name__)
@@ -342,7 +343,21 @@ def add_qualified_funds_to_lln_group(user, group_name: str = "大数定律") -> 
         logger.info("费率过滤后没有满足大数定律条件的指数。")
         return {'total_qualified': 0, 'added': 0, 'skipped': 0, 'no_track_fund': 0}
 
-    # 1b. 同类指数去重（基于全量指数构建分组，不依赖过滤子集）
+    # 1b. 基金状态过滤（剔除已停止销售/暂停申购的跟踪基金）
+    before_status_filter = len(qualified_indices)
+    qualified_indices = filter_indices_by_tracking_fund_status(
+        user=user,
+        indices=qualified_indices,
+        scene_name=group_name,
+    )
+    status_filtered = before_status_filter - len(qualified_indices)
+    if status_filtered > 0:
+        logger.info(f"基金状态过滤: 排除 {status_filtered} 个已停止销售/暂停申购的基金，剩余 {len(qualified_indices)} 个")
+    if not qualified_indices:
+        logger.info("基金状态过滤后没有满足大数定律条件的指数。")
+        return {'total_qualified': 0, 'added': 0, 'skipped': 0, 'no_track_fund': 0}
+
+    # 1c. 同类指数去重（基于全量指数构建分组，不依赖过滤子集）
     all_index_names = _get_all_index_names_for_grouping()
     before_dedup = len(qualified_indices)
     qualified_indices = _dedup_similar_indices(

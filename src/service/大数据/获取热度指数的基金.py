@@ -148,6 +148,10 @@ def get_heat_index_funds(user: User, top_n: int = 20) -> List[FundInfo]:
             selected_fund_basic = None
             
             for fund in funds:
+                # 跳过已停止销售/暂停申购的基金
+                if getattr(fund, "ISBUY", "") != "1":
+                    continue
+
                 # 检查是否为 C 类份额
                 is_class_c = False
                 val_c = getattr(fund, "ISCLASSC", None)

@@ -14,6 +14,7 @@ from src.API.自选基金.FavorFund import get_favor_groups, remove_from_favorit
 from src.common.logger import get_logger
 from src.db.database_connection import DatabaseConnection
 from src.service.公共服务.redeem_fee_filter_service import filter_indices_by_tracking_fund_fee
+from src.service.公共服务.fund_sale_status_filter_service import filter_indices_by_tracking_fund_status
 from src.service.资产管理.get_fund_asset_detail import get_sub_account_asset_by_name
 
 logger = get_logger(__name__)
@@ -188,6 +189,11 @@ def get_qualified_fund_codes(user, existing_funds: Optional[Set[str]] = None) ->
     rows = db.execute_query(sql, TARGET_TYPES)
     logger.info(f"大数定律条件查询: 满足条件的指数共 {len(rows)} 个")
     rows = filter_indices_by_tracking_fund_fee(
+        user=user,
+        indices=rows,
+        scene_name="大数定律",
+    )
+    rows = filter_indices_by_tracking_fund_status(
         user=user,
         indices=rows,
         scene_name="大数定律",

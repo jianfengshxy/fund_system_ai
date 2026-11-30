@@ -25,6 +25,7 @@ from src.API.资产管理.getAssetListOfSub import get_asset_list_of_sub
 from src.API.组合管理.SubAccountMrg import getSubAccountNoByName
 from src.API.交易管理.feeMrg import getFee
 from src.service.公共服务.redeem_fee_filter_service import is_high_frequency_index_fee_ok
+from src.service.公共服务.fund_sale_status_filter_service import is_fund_purchasable
 from src.common.constant import DEFAULT_USER
 
 
@@ -275,6 +276,7 @@ def get_fund_investment_indicators(days=180, threshold=20, user=None) -> List[Fu
             continue
 
         rank_100 = getattr(ind, "rank_100day", None)
+        fund_info = None
         try:
             # 无论数据库是否有 rank_100，都要从接口获取最新值来做判断
             fund_info = get_all_fund_info(user, fund_code)
@@ -289,6 +291,11 @@ def get_fund_investment_indicators(days=180, threshold=20, user=None) -> List[Fu
                     ind.product_rank = latest_product_rank
         except Exception as e:
             get_logger(__name__).warning(f"获取基金{fund_name}({fund_code})最新信息失败: {e}")
+
+        # 剔除已停止销售/暂停申购的基金
+        if fund_info is not None and not is_fund_purchasable(fund_info)[0]:
+            get_logger(__name__).info(f"跳过{fund_name}({fund_code}): 已停止销售/暂停申购")
+            continue
 
         try:
             rank_100_num = float(rank_100) if rank_100 is not None else None

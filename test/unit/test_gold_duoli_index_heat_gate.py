@@ -13,7 +13,7 @@ def _setup_common_monkeypatch(
     estimated_change,
     nav5_gate_result=True,
     latest_heat_score=None,
-    latest_main_net_inflow=100.0,
+    latest_main_net_inflow=100_000_000.0,
     inflow_snapshot=None,
 ):
     from src.service.黄金多利组合算法 import 黄金多利加仓 as service_module
@@ -207,13 +207,42 @@ def test_index_fund_heat_ge_20_allows_normal_increase(monkeypatch):
     assert commit_calls == [("sub-001", "000001", 2000.0)]
 
 
-def test_non_index_fund_ignores_heat_gate(monkeypatch):
+def test_non_index_fund_uses_theme_gate(monkeypatch):
+    """主动权益基金不走指数热度口径，而走 BK 主题口径：主题热度/净流入达标即放行。"""
     service_module, commit_calls = _setup_common_monkeypatch(
         monkeypatch,
         asset=_build_asset(fund_code="110001", fund_name="主动基金"),
-        fund_info=_build_fund_info(fund_name="主动基金", fund_type="001", index_code="399001"),
+        fund_info=_build_fund_info(
+            fund_name="主动基金",
+            fund_type="001",
+            index_code="",
+            theme_infos=[_build_theme(sec_code="BK000388", sec_name="TMT")],
+        ),
         estimated_change=-0.5,
         latest_heat_score=1.0,
+    )
+    monkeypatch.setattr(
+        service_module,
+        "get_latest_realtime_theme_heat",
+        lambda user, theme_code, **kwargs: 50.0,
+    )
+    monkeypatch.setattr(
+        service_module,
+        "get_latest_realtime_theme_flow",
+        lambda user, theme_code, **kwargs: 100_000_000.0,
+    )
+    monkeypatch.setattr(
+        service_module,
+        "get_theme_flow_filter_snapshot",
+        lambda theme_code, **kwargs: {
+            "positive_days_window": 10,
+            "min_positive_days": 5,
+            "positive_days_available": True,
+            "positive_days_count": 8,
+            "inflow_sum_window": 3,
+            "inflow_sum_available": True,
+            "recent_inflow_sum": 100_000_000.0,
+        },
     )
 
     user = SimpleNamespace(account="13052919137")

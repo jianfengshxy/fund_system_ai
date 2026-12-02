@@ -35,6 +35,7 @@ def _build_fund_info(
     fund_name: str,
     fund_type: str,
     index_code: str = "",
+    fund_sub_type: str = "",
     week_return: float = 1.5,
     month_return: float = 2.5,
     max_purchase: float = 5000.0,
@@ -44,6 +45,7 @@ def _build_fund_info(
     return SimpleNamespace(
         fund_name=fund_name,
         fund_type=fund_type,
+        fund_sub_type=fund_sub_type,
         index_code=index_code,
         nav_date="2026-10-20",
         week_return=week_return,
@@ -282,12 +284,14 @@ def test_same_theme_increase_filters_before_post_add_profit_rate_ranking(monkeyp
         "IDXA": _build_fund_info(
             fund_name="互联网指数",
             fund_type="000",
+            fund_sub_type="000001",
             index_code="399001",
             theme_infos=[_build_theme(sec_code="BK000388", sec_name="TMT", isshow=True)],
         ),
         "IDXB": _build_fund_info(
             fund_name="科技通信指数",
             fund_type="000",
+            fund_sub_type="000001",
             index_code="399002",
             theme_infos=[_build_theme(sec_code="BK000388", sec_name="TMT", isshow=True)],
         ),
@@ -311,7 +315,7 @@ def test_same_theme_increase_filters_before_post_add_profit_rate_ranking(monkeyp
     monkeypatch.setattr(
         service_module,
         "get_latest_realtime_index_main_net_inflow",
-        lambda user, index_code, cache=None: -10.0 if index_code == "399001" else 10.0,
+        lambda user, index_code, cache=None: -100_000_000.0 if index_code == "399001" else 100_000_000.0,
     )
     monkeypatch.setattr(
         service_module,
@@ -324,7 +328,7 @@ def test_same_theme_increase_filters_before_post_add_profit_rate_ranking(monkeyp
             "positive_days_count": 8,
             "inflow_sum_window": inflow_sum_window,
             "inflow_sum_available": True,
-            "recent_inflow_sum": 100.0,
+            "recent_inflow_sum": 100_000_000.0,
         },
     )
 

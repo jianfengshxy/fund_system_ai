@@ -191,6 +191,25 @@ def increase_gold_funds(
         asset_value = _safe_float(getattr(asset, "asset_value", 0.0), 0.0)
         return asset_value
 
+    def _log_decision(
+        *,
+        fund_code: str,
+        fund_name: str,
+        conclusion: str,
+        reason: str,
+        estimated_profit_rate: Optional[float] = None,
+    ) -> None:
+        """输出单只基金的最终判定结论，统一前缀 [加仓判定]，便于日志检索。
+
+        conclusion: 买入 / 跳过
+        reason:     具体被哪一道门槛拦住，或放行依据
+        """
+        rate_part = f"预估收益率={estimated_profit_rate:.2f}% | " if estimated_profit_rate is not None else ""
+        logger.info(
+            f"[加仓判定] {fund_name}({fund_code}) {rate_part}结论={conclusion} | 原因={reason}",
+            extra={"fund_code": fund_code, "action": "gold_increase_decision", "conclusion": conclusion},
+        )
+
     fund_info_cache: Dict[str, Optional[object]] = {}
 
     def _get_cached_fund_info(fund_code: str):
@@ -212,33 +231,32 @@ def increase_gold_funds(
         estimated_profit_rate: float,
         base_amt: float,
         buy_context: str,
-    ) -> float:
+    ) -> tuple[float, str]:
         # 新分段口径：
         # 1) (-1, -5]   -> 1 倍
         # 2) (-5, -10]  -> 2 倍
         # 3) < -10      -> 仅当资金热度过滤开关开启、通过三层净流入过滤，且站上 5 日均线时 3 倍
+        # 返回值第二项是判定原因，供调用方输出 [加仓判定] 结论日志。
         if estimated_profit_rate >= -1.0:
-            return 0.0
-
+            return 0.0, "预估收益率未低于 -1.0%，不触发加仓"
         if estimated_profit_rate >= -5.0:
-            return float(base_amt)
-
+            return float(base_amt), "1 倍加仓（回撤 -1% ~ -5%）"
         if estimated_profit_rate >= -10.0:
-            return float(base_amt) * 2.0
+            return float(base_amt) * 2.0, "2 倍加仓（回撤 -5% ~ -10%）"
 
         if not _get_effective_index_heat_filter_enabled(fund_code):
             logger.info(
                 f"持仓基金 {fund_name}({fund_code}) 回撤 {estimated_profit_rate:.2f}% 低于 -10%，"
                 f"但资金热度过滤器未开启，放弃 3 倍加仓"
             )
-            return 0.0
+            return 0.0, "资金热度过滤器未开启（index_heat_filter_enabled=false），放弃 3 倍加仓"
 
         if not nav5_gate(fund_info, fund_name, fund_code, logger):
             logger.info(
                 f"持仓基金 {fund_name}({fund_code}) 回撤 {estimated_profit_rate:.2f}% 低于 -10%，"
                 f"但未站上 5 日均线，继续等待"
             )
-            return 0.0
+            return 0.0, "未站上 5 日均线（估值/净值 <= 5日均值），3 倍加仓继续等待"
 
         if not _passes_market_heat_filter(
             fund_code=fund_code,
@@ -246,9 +264,9 @@ def increase_gold_funds(
             fund_info=fund_info,
             buy_context=buy_context,
         ):
-            return 0.0
+            return 0.0, "资金面过滤拦截（热度或主力净流入不达标），3 倍加仓放弃"
 
-        return float(base_amt) * 3.0
+        return float(base_amt) * 3.0, "3 倍加仓（资金面过滤已放行）"
 
     # 获取子账户编号
     sub_account_no = getSubAccountNoByName(user, sub_account_name)
@@ -588,19 +606,19 @@ def increase_gold_funds(
             return True
 
         if not fund_info:
-            logger.info(f"持仓基金 {fund_name}({fund_code}) 未获取到基金信息，跳过资金热度过滤")
+            logger.info(f"持仓基金 {fund_name}({fund_code}) 未获取到基金信息，资金面过滤放行（无数据）")
             return True
 
         target, target_skip_reason = _resolve_market_signal_target(fund_info)
         if not target:
             if _should_skip_market_heat_filter(target_skip_reason):
                 logger.info(
-                    f"持仓基金 {fund_name}({fund_code}) {buy_context} 跳过资金热度过滤："
-                    f"{target_skip_reason}"
+                    f"持仓基金 {fund_name}({fund_code}) {buy_context} 资金面过滤【放行】："
+                    f"该基金不适用资金面判断，{target_skip_reason}"
                 )
                 return True
             logger.info(
-                f"持仓基金 {fund_name}({fund_code}) {buy_context} 未通过资金热度过滤："
+                f"持仓基金 {fund_name}({fund_code}) {buy_context} 资金面过滤【拦截】："
                 f"{target_skip_reason or '无有效指数/主题资金面目标'}"
             )
             return False
@@ -624,7 +642,7 @@ def increase_gold_funds(
 
         if latest_flow is not None and latest_flow < INDEX_MAIN_NET_INFLOW_MIN:
             logger.info(
-                f"持仓基金 {fund_name}({fund_code}) {buy_context} 未通过资金热度过滤："
+                f"持仓基金 {fund_name}({fund_code}) {buy_context} 资金面过滤【拦截】："
                 f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
                 f"{flow_label}={latest_flow:.2f} < {INDEX_MAIN_NET_INFLOW_MIN:.2f}"
             )
@@ -632,7 +650,7 @@ def increase_gold_funds(
 
         if target_type == "theme" and latest_flow is None:
             logger.info(
-                f"持仓基金 {fund_name}({fund_code}) {buy_context} 未通过资金热度过滤："
+                f"持仓基金 {fund_name}({fund_code}) {buy_context} 资金面过滤【拦截】："
                 f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
                 f"{flow_label}=-，缺少当日净流入数据"
             )
@@ -724,7 +742,7 @@ def increase_gold_funds(
 
             logger.info(
                 f"持仓基金 {fund_name}({fund_code}) 对应{target_type} {target_label} 当前无资金热度值，"
-                f"且{trend_label}也为空，跳过资金热度过滤"
+                f"且{trend_label}也为空，资金面过滤【放行】（无数据可判）"
             )
             return True
 
@@ -757,13 +775,13 @@ def increase_gold_funds(
             return True
 
         logger.info(
-            f"持仓基金 {fund_name}({fund_code}) {buy_context} 未通过资金热度过滤："
+            f"持仓基金 {fund_name}({fund_code}) {buy_context} 资金面过滤【拦截】："
             f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
             f"heat_score={latest_heat_score:.2f}, {flow_label}={latest_flow:.2f}, "
             f"要求范围=[{INDEX_HEAT_FILTER_MIN:.0f}, {INDEX_HEAT_FILTER_MAX:.0f}]"
             if latest_flow is not None
             else
-            f"持仓基金 {fund_name}({fund_code}) {buy_context} 未通过资金热度过滤："
+            f"持仓基金 {fund_name}({fund_code}) {buy_context} 资金面过滤【拦截】："
             f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
             f"heat_score={latest_heat_score:.2f}, {flow_label}=-, "
             f"要求范围=[{INDEX_HEAT_FILTER_MIN:.0f}, {INDEX_HEAT_FILTER_MAX:.0f}]"
@@ -956,6 +974,12 @@ def increase_gold_funds(
                 f"[主题守卫] 持仓基金 {f_name}({f_code}) 属于 {group_label}，"
                 f"同主题基金 {blocked_group['fund_name']}({blocked_group['fund_code']}) 仍在途，跳过本轮买入"
             )
+            _log_decision(
+                fund_code=f_code,
+                fund_name=f_name,
+                conclusion="跳过",
+                reason=f"同主题基金 {blocked_group['fund_name']}({blocked_group['fund_code']}) 仍在途",
+            )
             continue
         
         # 最先校验单个基金的资产是否已超过限制，超过则跳过该基金
@@ -964,10 +988,22 @@ def increase_gold_funds(
         fund_limit = _get_effective_fund_limit(f_code)
         if fund_limit is not None and current_fund_metric >= fund_limit:
             logger.info(f"持仓基金 {f_name}({f_code}) 当前资产值 {current_fund_metric:.2f} 已达到单基金上限 {fund_limit:.2f}，跳过加仓")
+            _log_decision(
+                fund_code=f_code,
+                fund_name=f_name,
+                conclusion="跳过",
+                reason=f"当前资产值 {current_fund_metric:.2f} 已达单基金上限 {fund_limit:.2f}",
+            )
             continue
 
         if _has_pending_trade(f_code):
             logger.info(f"持仓基金 {f_name}({f_code}) 存在在途交易，跳过加仓")
+            _log_decision(
+                fund_code=f_code,
+                fund_name=f_name,
+                conclusion="跳过",
+                reason="存在在途交易",
+            )
             continue
             
         # 计算预估收益率
@@ -987,7 +1023,7 @@ def increase_gold_funds(
         if should_increase:
             logger.info(f"持仓基金 {f_name}({f_code}) {increase_reason}，触发加仓判定")
 
-            buy_amount = _resolve_buy_amount(
+            buy_amount, buy_reason = _resolve_buy_amount(
                 fund_code=f_code,
                 fund_name=f_name,
                 fund_info=fund_info,
@@ -996,9 +1032,12 @@ def increase_gold_funds(
                 buy_context="深跌 3 倍加仓",
             )
             if buy_amount <= 0.0:
-                logger.info(
-                    f"持仓基金 {f_name}({f_code}) 预估收益率 {estimated_profit_rate:.2f}% "
-                    f"未满足当前加仓条件，继续等待"
+                _log_decision(
+                    fund_code=f_code,
+                    fund_name=f_name,
+                    conclusion="跳过",
+                    reason=buy_reason,
+                    estimated_profit_rate=estimated_profit_rate,
                 )
                 continue
 
@@ -1009,6 +1048,13 @@ def increase_gold_funds(
                 fund_info=fund_info,
                 buy_context="常规加仓",
             ):
+                _log_decision(
+                    fund_code=f_code,
+                    fund_name=f_name,
+                    conclusion="跳过",
+                    reason="资金面过滤拦截（常规加仓：热度或主力净流入不达标）",
+                    estimated_profit_rate=estimated_profit_rate,
+                )
                 continue
 
             candidate = {
@@ -1022,6 +1068,7 @@ def increase_gold_funds(
                 "asset_value": _safe_float(getattr(asset, "asset_value", 0.0), 0.0),
                 "buy_amount": buy_amount,
                 "buy_multiplier": buy_multiplier,
+                "buy_reason": buy_reason,
                 "base_amt": base_amt,
             }
             if not group_key:
@@ -1049,9 +1096,23 @@ def increase_gold_funds(
                     f"existing_post_add_estimated_profit_rate="
                     f"{existing_post_add_profit_rate if existing_post_add_profit_rate is not None else '-'}，跳过"
                 )
+                _log_decision(
+                    fund_code=f_code,
+                    fund_name=f_name,
+                    conclusion="跳过",
+                    reason=f"同主题 {group_label} 已保留 {existing['fund_name']}({existing['fund_code']})，本基金加仓后收益率不占优",
+                    estimated_profit_rate=estimated_profit_rate,
+                )
         else:
             logger.info(
                 f"持仓基金 {f_name}({f_code}) 预估收益率 {estimated_profit_rate:.2f}% >= -1.0%，不满足加仓条件"
+            )
+            _log_decision(
+                fund_code=f_code,
+                fund_name=f_name,
+                conclusion="跳过",
+                reason="预估收益率未低于 -1.0%，未触发加仓",
+                estimated_profit_rate=estimated_profit_rate,
             )
 
     for candidate in increase_representative_candidates.values():
@@ -1073,12 +1134,26 @@ def increase_gold_funds(
         f_name = candidate["fund_name"]
         buy_amount = candidate["buy_amount"]
         if not _can_submit_buy(f_code, f_name, buy_amount):
+            _log_decision(
+                fund_code=f_code,
+                fund_name=f_name,
+                conclusion="跳过",
+                reason="下单前校验未通过（单基金/组合上限，详见上一条日志）",
+                estimated_profit_rate=candidate["estimated_profit_rate"],
+            )
             continue
 
         logger.info(
             f"满足加仓条件，准备买入 {f_name}({f_code}) "
             f"金额: {buy_amount}（base_amt={candidate['base_amt']}，倍率={candidate['buy_multiplier']}，"
             f"预估收益率 {candidate['estimated_profit_rate']:.2f}%）"
+        )
+        _log_decision(
+            fund_code=f_code,
+            fund_name=f_name,
+            conclusion="买入",
+            reason=f"{candidate.get('buy_reason', '-')}，{candidate['buy_multiplier']:.0f} 倍，金额 {buy_amount}",
+            estimated_profit_rate=candidate["estimated_profit_rate"],
         )
         res = commit_order(user, sub_account_no, f_code, buy_amount)
         if res:

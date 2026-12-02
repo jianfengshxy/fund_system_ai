@@ -100,8 +100,7 @@ def _setup_common_monkeypatch(
     monkeypatch.setattr(
         service_module,
         "get_theme_flow_filter_snapshot",
-        lambda theme_code, cache=None, positive_days_window=10, min_positive_days=5, inflow_sum_window=3:
-        theme_snapshot_map.get(theme_code),
+        lambda theme_code, **kwargs: theme_snapshot_map.get(theme_code),
     )
     monkeypatch.setattr(
         service_module,
@@ -152,7 +151,8 @@ def test_active_fund_theme_low_heat_blocks_increase(monkeypatch):
     assert commit_calls == []
 
 
-def test_active_fund_without_theme_ignores_heat_gate(monkeypatch):
+def test_active_fund_without_theme_is_blocked(monkeypatch):
+    """主动权益基金拿不到主题映射时无法核验资金面，按拦截处理（不买入）。"""
     service_module, commit_calls = _setup_common_monkeypatch(
         monkeypatch,
         assets=[_build_asset(fund_code="011701", fund_name="南方均衡回报混合C")],
@@ -176,7 +176,7 @@ def test_active_fund_without_theme_ignores_heat_gate(monkeypatch):
     )
 
     assert result is True
-    assert commit_calls == [("sub-001", "011701", 2000.0)]
+    assert commit_calls == []
 
 
 def test_active_fund_theme_negative_flow_blocks_increase(monkeypatch):
@@ -220,7 +220,7 @@ def test_active_fund_theme_high_heat_allows_increase(monkeypatch):
         },
         estimated_change_map={"东吴配置优化混合C": -0.5},
         theme_heat_map={"BK000389": 66.0},
-        theme_flow_map={"BK000389": 200.0},
+        theme_flow_map={"BK000389": 200_000_000.0},
         theme_snapshot_map={
             "BK000389": {
                 "positive_days_available": True,
@@ -228,7 +228,7 @@ def test_active_fund_theme_high_heat_allows_increase(monkeypatch):
                 "positive_days_window": 10,
                 "min_positive_days": 5,
                 "inflow_sum_available": True,
-                "recent_inflow_sum": 500.0,
+                "recent_inflow_sum": 500_000_000.0,
                 "inflow_sum_window": 3,
             }
         },

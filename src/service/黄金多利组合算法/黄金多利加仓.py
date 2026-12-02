@@ -18,7 +18,7 @@ from src.common.constant import (
     describe_rs_sub_fund_type,
 )
 import datetime
-from typing import Optional, List, Dict
+from typing import Optional, List, Dict, Tuple
 
 from src.domain.user.User import User
 from src.service.资产管理.get_fund_asset_detail import get_sub_account_asset_by_name
@@ -258,13 +258,14 @@ def increase_gold_funds(
             )
             return 0.0, "未站上 5 日均线（估值/净值 <= 5日均值），3 倍加仓继续等待"
 
-        if not _passes_market_heat_filter(
+        heat_ok, heat_reason = _passes_market_heat_filter(
             fund_code=fund_code,
             fund_name=fund_name,
             fund_info=fund_info,
             buy_context=buy_context,
-        ):
-            return 0.0, "资金面过滤拦截（热度或主力净流入不达标），3 倍加仓放弃"
+        )
+        if not heat_ok:
+            return 0.0, f"资金面过滤拦截：{heat_reason}，3 倍加仓放弃"
 
         return float(base_amt) * 3.0, "3 倍加仓（资金面过滤已放行）"
 
@@ -601,13 +602,13 @@ def increase_gold_funds(
         fund_name: str,
         fund_info,
         buy_context: str,
-    ) -> bool:
+    ) -> Tuple[bool, str]:
         if not _get_effective_index_heat_filter_enabled(fund_code):
-            return True
+            return True, "资金面过滤未开启"
 
         if not fund_info:
             logger.info(f"持仓基金 {fund_name}({fund_code}) 未获取到基金信息，资金面过滤放行（无数据）")
-            return True
+            return True, "未获取到基金信息，放行"
 
         target, target_skip_reason = _resolve_market_signal_target(fund_info)
         if not target:
@@ -616,12 +617,12 @@ def increase_gold_funds(
                     f"持仓基金 {fund_name}({fund_code}) {buy_context} 资金面过滤【放行】："
                     f"该基金不适用资金面判断，{target_skip_reason}"
                 )
-                return True
+                return True, f"不适用资金面判断（{target_skip_reason}）"
             logger.info(
                 f"持仓基金 {fund_name}({fund_code}) {buy_context} 资金面过滤【拦截】："
                 f"{target_skip_reason or '无有效指数/主题资金面目标'}"
             )
-            return False
+            return False, f"{target_skip_reason or '无有效指数/主题资金面目标'}"
 
         target_type = target["target_type"]
         target_code = target["target_code"]
@@ -646,7 +647,10 @@ def increase_gold_funds(
                 f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
                 f"{flow_label}={latest_flow:.2f} < {INDEX_MAIN_NET_INFLOW_MIN:.2f}"
             )
-            return False
+            return False, (
+                f"当日{trend_label}={latest_flow / 1e8:.2f}亿 < 阈值"
+                f"{INDEX_MAIN_NET_INFLOW_MIN / 1e8:.2f}亿（{target_code}）"
+            )
 
         if target_type == "theme" and latest_flow is None:
             logger.info(
@@ -654,7 +658,7 @@ def increase_gold_funds(
                 f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
                 f"{flow_label}=-，缺少当日净流入数据"
             )
-            return False
+            return False, f"缺少当日{trend_label}数据（{target_code}）"
 
         if (
             target_type == "theme"
@@ -667,7 +671,7 @@ def increase_gold_funds(
                 f"{target_type}_code={target_code}, {target_type}_label={target_label}，"
                 f"缺少历史净流入快照"
             )
-            return False
+            return False, f"缺少历史{trend_label}快照（{target_code}）"
 
         if inflow_snapshot and latest_flow is not None and latest_flow >= INDEX_MAIN_NET_INFLOW_MIN:
             positive_days_available = bool(inflow_snapshot.get("positive_days_available"))
@@ -684,14 +688,17 @@ def increase_gold_funds(
                     f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
                     f"最近{positive_days_window}个交易日{trend_label}数据不足"
                 )
-                return False
+                return False, f"最近{positive_days_window}日{trend_label}数据不足（{target_code}）"
             if positive_days_available and positive_days_count < min_positive_days:
                 logger.info(
                     f"持仓基金 {fund_name}({fund_code}) {buy_context} 未通过净流入趋势过滤："
                     f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
                     f"最近{positive_days_window}个交易日{trend_label}为正天数={positive_days_count} < {min_positive_days}"
                 )
-                return False
+                return False, (
+                    f"最近{positive_days_window}日{trend_label}为正天数={positive_days_count}"
+                    f" < {min_positive_days}（{target_code}）"
+                )
 
             inflow_sum_available = bool(inflow_snapshot.get("inflow_sum_available"))
             recent_inflow_sum = inflow_snapshot.get("recent_inflow_sum")
@@ -704,7 +711,7 @@ def increase_gold_funds(
                     f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
                     f"最近{inflow_sum_window}个交易日{trend_label}数据不足"
                 )
-                return False
+                return False, f"最近{inflow_sum_window}日{trend_label}数据不足（{target_code}）"
             if (
                 inflow_sum_available
                 and recent_inflow_sum is not None
@@ -716,7 +723,10 @@ def increase_gold_funds(
                     f"最近{inflow_sum_window}个交易日{trend_label}合计="
                     f"{float(recent_inflow_sum):.2f} < {INDEX_MAIN_NET_INFLOW_SUM_MIN:.2f}"
                 )
-                return False
+                return False, (
+                    f"最近{inflow_sum_window}日{trend_label}合计={float(recent_inflow_sum) / 1e8:.2f}亿"
+                    f" < {INDEX_MAIN_NET_INFLOW_SUM_MIN / 1e8:.2f}亿（{target_code}）"
+                )
 
         if latest_heat_score is None:
             if latest_flow is not None and latest_flow >= INDEX_MAIN_NET_INFLOW_MIN:
@@ -738,13 +748,13 @@ def increase_gold_funds(
                     f"{flow_label}={latest_flow:.2f}, "
                     f"heat_score=-{trend_suffix}"
                 )
-                return True
+                return True, f"热度缺失但当日{trend_label}达标，放行"
 
             logger.info(
                 f"持仓基金 {fund_name}({fund_code}) 对应{target_type} {target_label} 当前无资金热度值，"
                 f"且{trend_label}也为空，资金面过滤【放行】（无数据可判）"
             )
-            return True
+            return True, "热度与净流入均无数据，放行"
 
         if INDEX_HEAT_FILTER_MIN <= latest_heat_score <= INDEX_HEAT_FILTER_MAX:
             trend_parts = []
@@ -772,7 +782,11 @@ def increase_gold_funds(
                     f"持仓基金 {fund_name}({fund_code}) {buy_context} 净流入趋势确认："
                     f"{target_type}_code={target_code}, {target_type}_label={target_label}{trend_suffix}"
                 )
-            return True
+            return True, (
+                f"热度={latest_heat_score:.2f} 在 "
+                f"[{INDEX_HEAT_FILTER_MIN:.0f}, {INDEX_HEAT_FILTER_MAX:.0f}] 内，"
+                f"当日{trend_label}达标"
+            )
 
         logger.info(
             f"持仓基金 {fund_name}({fund_code}) {buy_context} 资金面过滤【拦截】："
@@ -786,7 +800,10 @@ def increase_gold_funds(
             f"heat_score={latest_heat_score:.2f}, {flow_label}=-, "
             f"要求范围=[{INDEX_HEAT_FILTER_MIN:.0f}, {INDEX_HEAT_FILTER_MAX:.0f}]"
         )
-        return False
+        return False, (
+            f"热度={latest_heat_score:.2f} 不在 "
+            f"[{INDEX_HEAT_FILTER_MIN:.0f}, {INDEX_HEAT_FILTER_MAX:.0f}] 内（{target_code}）"
+        )
 
     logger.info(
         f"组合 {sub_account_name} 当前资产限制口径值: {total_metric:.2f}, "
@@ -1042,20 +1059,22 @@ def increase_gold_funds(
                 continue
 
             buy_multiplier = buy_amount / float(base_amt) if float(base_amt) > 0.0 else 0.0
-            if estimated_profit_rate >= -10.0 and not _passes_market_heat_filter(
-                fund_code=f_code,
-                fund_name=f_name,
-                fund_info=fund_info,
-                buy_context="常规加仓",
-            ):
-                _log_decision(
+            if estimated_profit_rate >= -10.0:
+                heat_ok, heat_reason = _passes_market_heat_filter(
                     fund_code=f_code,
                     fund_name=f_name,
-                    conclusion="跳过",
-                    reason="资金面过滤拦截（常规加仓：热度或主力净流入不达标）",
-                    estimated_profit_rate=estimated_profit_rate,
+                    fund_info=fund_info,
+                    buy_context="常规加仓",
                 )
-                continue
+                if not heat_ok:
+                    _log_decision(
+                        fund_code=f_code,
+                        fund_name=f_name,
+                        conclusion="跳过",
+                        reason=f"资金面过滤拦截：{heat_reason}",
+                        estimated_profit_rate=estimated_profit_rate,
+                    )
+                    continue
 
             candidate = {
                 "fund_code": f_code,

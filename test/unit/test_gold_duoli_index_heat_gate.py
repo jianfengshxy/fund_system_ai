@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from src.service.公共服务.estimated_profit_service import compound_profit_rate
+from src.service.common.estimated_profit_service import compound_profit_rate
 
 
 def _setup_common_monkeypatch(
@@ -16,7 +16,7 @@ def _setup_common_monkeypatch(
     latest_main_net_inflow=100_000_000.0,
     inflow_snapshot=None,
 ):
-    from src.service.黄金多利组合算法 import 黄金多利加仓 as service_module
+    from src.business.gold_duoli import increase_algorithm as service_module
 
     commit_calls = []
     if inflow_snapshot is None:
@@ -355,7 +355,7 @@ def test_fund_level_heat_gate_overrides_portfolio_level(monkeypatch):
 
 
 def test_init_buy_ignores_heat_gate(monkeypatch):
-    from src.service.黄金多利组合算法 import 黄金多利加仓 as service_module
+    from src.business.gold_duoli import increase_algorithm as service_module
 
     commit_calls = []
     monkeypatch.setattr(service_module, "getSubAccountNoByName", lambda user, sub_account_name: "sub-001")
@@ -394,7 +394,7 @@ def test_init_buy_ignores_heat_gate(monkeypatch):
 
 
 def test_init_buy_same_theme_prefers_higher_heat_index(monkeypatch):
-    from src.service.黄金多利组合算法 import 黄金多利加仓 as service_module
+    from src.business.gold_duoli import increase_algorithm as service_module
 
     commit_calls = []
     heat_map = {"IDX_LOW": 18.0, "IDX_HIGH": 58.0}

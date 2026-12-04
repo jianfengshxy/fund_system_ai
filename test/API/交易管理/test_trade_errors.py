@@ -1,6 +1,6 @@
 import pytest
 import requests
-from src.API.交易管理.trade import get_trades_list, get_bank_shares
+from src.api.trade.trade import get_trades_list, get_bank_shares
 from src.common.constant import DEFAULT_USER
 from src.common.errors import RetriableError, ValidationError
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from src.service.公共服务.estimated_profit_service import compound_profit_rate
+from src.service.common.estimated_profit_service import compound_profit_rate
 
 
 def _build_asset(
@@ -65,7 +65,7 @@ def _setup_common_monkeypatch(
     theme_flow_map=None,
     theme_snapshot_map=None,
 ):
-    from src.service.黄金多利组合算法 import 黄金多利加仓 as service_module
+    from src.business.gold_duoli import increase_algorithm as service_module
 
     commit_calls = []
     theme_heat_map = theme_heat_map or {}

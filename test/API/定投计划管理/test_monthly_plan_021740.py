@@ -12,7 +12,7 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.API.定投计划管理.SmartPlan import getFundPlanList, getFundRations, getPlanDetailPro
+from src.api.plan.smart_plan import getFundPlanList, getFundRations, getPlanDetailPro
 from src.common.constant import DEFAULT_USER
 
 def test_get_monthly_plan_021740():

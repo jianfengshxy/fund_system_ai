@@ -10,7 +10,7 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.service.资产管理.get_fund_asset_detail import get_sub_account_asset_by_name
+from src.service.asset.get_fund_asset_detail import get_sub_account_asset_by_name
 from src.common.constant import DEFAULT_USER
 from src.domain.asset.asset_details import AssetDetails
 

@@ -12,7 +12,7 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.API.基金信息.FundInfo import updateFundEstimatedValue, getFundInfo
+from src.api.fund.fund_info import updateFundEstimatedValue, getFundInfo
 from src.domain.fund.fund_info import FundInfo
 from src.common.constant import DEFAULT_USER
 

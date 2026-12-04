@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from src.bussiness.全局智能定投处理.increase import increase_all_fund_plans as increase_all_fund_plans_biz
-from src.bussiness.全局智能定投处理.redeem import redeem_all_fund_plans as redeem_all_fund_plans_biz
+from src.business.global_plans.increase import increase_all_fund_plans as increase_all_fund_plans_biz
+from src.business.global_plans.redeem import redeem_all_fund_plans as redeem_all_fund_plans_biz
 from src.common.constant import DEFAULT_USER, QIU_XIAOYU
-from src.service.用户管理.用户信息 import get_user_all_info
+from src.service.user.user_info import get_user_all_info
 from src.task.runtime import logger, parse_strategy_event
 
 

@@ -10,8 +10,8 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.API.交易管理.revokMrg import revoke_order
-from src.service.交易管理.交易查询 import get_withdrawable_trades
+from src.api.trade.revoke import revoke_order
+from src.service.trade.trade_query import get_withdrawable_trades
 from src.common.constant import DEFAULT_USER
 
 # 配置日志

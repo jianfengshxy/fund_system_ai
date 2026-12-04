@@ -1,6 +1,6 @@
 import pytest
 import requests
-from src.API.资产管理.AssetManager import GetMyAssetMainPartAsync
+from src.api.asset.asset_manager import GetMyAssetMainPartAsync
 from src.common.constant import DEFAULT_USER
 from src.common.errors import RetriableError, ValidationError
 

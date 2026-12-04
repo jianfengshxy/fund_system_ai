@@ -26,7 +26,7 @@ if root_dir not in sys.path:
 
 from src.common.constant import DEFAULT_USER, DEFAULT_GTOKEN, DEVICE_ID, IOS_CLIENT_INFO, IOS_OS_VERSION, IOS_USER_AGENT, MOBILE_KEY, PHONE_TYPE, PLATFORM, SERVER_VERSION
 from src.common.requests_session import session
-from src.API.交易管理.trade import get_one_fund_tran_infos
+from src.api.trade.trade import get_one_fund_tran_infos
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)8s] %(message)s')
 logger = logging.getLogger(__name__)

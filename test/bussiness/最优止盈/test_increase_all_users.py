@@ -14,7 +14,7 @@ if root_dir not in sys.path:
 # 修改导入路径，使用正确的导入路径
 from src.common.constant import DEFAULT_USER
 from src.domain.user.User import User
-from src.bussiness.最优止盈组合.increase import increase_all_users
+from src.business.optimal_profit.increase import increase_all_users
 
 # 配置日志
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)8s] %(message)s (%(filename)s:%(lineno)d)')

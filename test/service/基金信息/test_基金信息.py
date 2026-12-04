@@ -12,7 +12,7 @@ if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
 # 导入被测试的模块
-from src.service.基金信息.基金信息 import get_all_fund_info
+from src.service.fund.fund_info import get_all_fund_info
 from src.domain.fund.fund_info import FundInfo
 from src.common.constant import DEFAULT_USER, FUND_CODE
 
@@ -51,7 +51,7 @@ def mock_updated_fund_info(mock_fund_info):
 
 def test_get_all_fund_info_from_cache():
     """测试从缓存中获取基金信息"""
-    with patch('src.service.基金信息.基金信息.fund_info_cache') as mock_cache:
+    with patch('src.service.fund.fund_info.fund_info_cache') as mock_cache:
         # 设置缓存中已有基金信息
         mock_fund = MagicMock(spec=FundInfo)
         mock_fund.fund_code = TEST_FUND_CODE
@@ -70,8 +70,8 @@ def test_get_all_fund_info_from_cache():
 
 def test_get_all_fund_info_basic_info_failure():
     """测试获取基金基础信息失败的情况"""
-    with patch('src.service.基金信息.基金信息.fund_info_cache') as mock_cache, \
-         patch('src.service.基金信息.基金信息.getFundInfo') as mock_get_fund_info:
+    with patch('src.service.fund.fund_info.fund_info_cache') as mock_cache, \
+         patch('src.service.fund.fund_info.getFundInfo') as mock_get_fund_info:
         # 设置缓存中没有基金信息
         mock_cache.__contains__.return_value = False
         # 设置获取基金基础信息失败
@@ -128,11 +128,11 @@ def test_get_all_fund_info_success():
     
     # 返回结果，方便后续测试使用
     return result
-    with patch('src.service.基金信息.基金信息.fund_info_cache') as mock_cache, \
-         patch('src.service.基金信息.基金信息.getFundInfo') as mock_get_fund_info, \
-         patch('src.service.基金信息.基金信息.updateFundEstimatedValue') as mock_update_estimated, \
-         patch('src.service.基金信息.基金信息.get_nav_rank') as mock_get_nav_rank, \
-         patch('src.service.基金信息.基金信息.get_fund_volatility_api') as mock_get_volatility:
+    with patch('src.service.fund.fund_info.fund_info_cache') as mock_cache, \
+         patch('src.service.fund.fund_info.getFundInfo') as mock_get_fund_info, \
+         patch('src.service.fund.fund_info.updateFundEstimatedValue') as mock_update_estimated, \
+         patch('src.service.fund.fund_info.get_nav_rank') as mock_get_nav_rank, \
+         patch('src.service.fund.fund_info.get_fund_volatility_api') as mock_get_volatility:
         # 设置缓存中没有基金信息
         mock_cache.__contains__.return_value = False
         # 设置获取基金基础信息成功
@@ -165,11 +165,11 @@ def test_get_all_fund_info_success():
 
 def test_get_all_fund_info_partial_failure(mock_fund_info):
     """测试部分信息获取失败的情况"""
-    with patch('src.service.基金信息.基金信息.fund_info_cache') as mock_cache, \
-         patch('src.service.基金信息.基金信息.getFundInfo') as mock_get_fund_info, \
-         patch('src.service.基金信息.基金信息.updateFundEstimatedValue') as mock_update_estimated, \
-         patch('src.service.基金信息.基金信息.get_nav_rank') as mock_get_nav_rank, \
-         patch('src.service.基金信息.基金信息.get_fund_volatility_api') as mock_get_volatility:
+    with patch('src.service.fund.fund_info.fund_info_cache') as mock_cache, \
+         patch('src.service.fund.fund_info.getFundInfo') as mock_get_fund_info, \
+         patch('src.service.fund.fund_info.updateFundEstimatedValue') as mock_update_estimated, \
+         patch('src.service.fund.fund_info.get_nav_rank') as mock_get_nav_rank, \
+         patch('src.service.fund.fund_info.get_fund_volatility_api') as mock_get_volatility:
         # 设置缓存中没有基金信息
         mock_cache.__contains__.return_value = False
         # 设置获取基金基础信息成功
@@ -202,11 +202,11 @@ def test_get_all_fund_info_partial_failure(mock_fund_info):
 
 def test_get_all_fund_info_exception_handling(mock_fund_info):
     """测试异常处理情况"""
-    with patch('src.service.基金信息.基金信息.fund_info_cache') as mock_cache, \
-         patch('src.service.基金信息.基金信息.getFundInfo') as mock_get_fund_info, \
-         patch('src.service.基金信息.基金信息.updateFundEstimatedValue') as mock_update_estimated, \
-         patch('src.service.基金信息.基金信息.get_nav_rank') as mock_get_nav_rank, \
-         patch('src.service.基金信息.基金信息.get_fund_volatility_api') as mock_get_volatility:
+    with patch('src.service.fund.fund_info.fund_info_cache') as mock_cache, \
+         patch('src.service.fund.fund_info.getFundInfo') as mock_get_fund_info, \
+         patch('src.service.fund.fund_info.updateFundEstimatedValue') as mock_update_estimated, \
+         patch('src.service.fund.fund_info.get_nav_rank') as mock_get_nav_rank, \
+         patch('src.service.fund.fund_info.get_fund_volatility_api') as mock_get_volatility:
         # 设置缓存中没有基金信息
         mock_cache.__contains__.return_value = False
         # 设置获取基金基础信息成功

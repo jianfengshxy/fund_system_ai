@@ -33,7 +33,7 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.API.交易管理.feeMrg import getFee
+from src.api.trade.fee import getFee
 from src.common.constant import (
     DEFAULT_GTOKEN,
     DEFAULT_USER,
@@ -47,9 +47,9 @@ from src.common.constant import (
 )
 from src.common.requests_session import session
 from src.db.database_connection import DatabaseConnection
-from src.service.公共服务.redeem_fee_filter_service import is_high_frequency_index_fee_ok
-from src.service.基金信息.基金信息 import get_all_fund_info
-from src.service.大数据.增加大数定律基金到自选组合 import (
+from src.service.common.redeem_fee_filter_service import is_high_frequency_index_fee_ok
+from src.service.fund.fund_info import get_all_fund_info
+from src.service.bigdata.add_law_of_large_numbers import (
     _dedup_similar_indices,
     _get_all_index_names_for_grouping,
 )
@@ -595,8 +595,8 @@ def main() -> None:
     args = parser.parse_args()
 
     logging.getLogger("urllib3").setLevel(logging.ERROR)
-    logging.getLogger("src.service.大数据.增加大数定律基金到自选组合").setLevel(logging.WARNING)
-    logging.getLogger("src.service.银行卡账户").setLevel(logging.WARNING)
+    logging.getLogger("src.service.bigdata.add_law_of_large_numbers").setLevel(logging.WARNING)
+    logging.getLogger("src.service.bank").setLevel(logging.WARNING)
     logging.getLogger("FundDetailPage").setLevel(logging.WARNING)
 
     db = DatabaseConnection()

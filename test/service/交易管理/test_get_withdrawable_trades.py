@@ -12,7 +12,7 @@ if root_dir not in sys.path:
 
 # 修改导入路径，使用正确的导入路径
 from src.common.constant import DEFAULT_USER
-from src.service.交易管理.交易查询 import get_withdrawable_trades
+from src.service.trade.trade_query import get_withdrawable_trades
 
 # 配置日志
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)8s] %(message)s (%(filename)s:%(lineno)d)')

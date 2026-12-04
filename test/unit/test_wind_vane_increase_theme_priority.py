@@ -52,7 +52,7 @@ def _build_asset(*, fund_code: str, fund_name: str, asset_value: float, constant
 
 
 def _setup_module(monkeypatch, *, assets, wind_vane_funds, fund_info_map):
-    service_module = importlib.import_module("src.service.加仓风向标组合算法.加仓风向标加仓")
+    service_module = importlib.import_module("src.business.optimal_profit.increase_algorithm")
     commit_calls = []
 
     monkeypatch.setattr(service_module, "getSubAccountNoByName", lambda *args, **kwargs: "sub-001")

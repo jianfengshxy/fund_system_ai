@@ -1,6 +1,6 @@
 import pytest
 import requests
-from src.API.定投计划管理.SmartPlan import getFundRations, getFundPlanList
+from src.api.plan.smart_plan import getFundRations, getFundPlanList
 from src.common.constant import DEFAULT_USER
 from src.common.errors import RetriableError, ValidationError
 

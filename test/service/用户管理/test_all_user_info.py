@@ -11,7 +11,7 @@ from src.common.constant import DEFAULT_USER
 from src.domain.user import ApiResponse
 from src.domain.user.User import User as UserModule  # 修改为正确的类导入
 from src.domain.bank.bank import HqbBank
-from src.service.用户管理.用户信息 import get_user_all_info
+from src.service.user.user_info import get_user_all_info
 
 # 配置日志
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')

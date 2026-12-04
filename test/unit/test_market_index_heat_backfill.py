@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from src.service.市场指数.market_index_service import MarketIndexService
+from src.service.market_index.market_index_service import MarketIndexService
 
 
 class _FakeDb:
@@ -47,7 +47,7 @@ def test_backfill_heat_score_history_batch_uses_one_year_series(monkeypatch):
         ]
 
     monkeypatch.setattr(
-        "src.API.市场指数.指数资金流向.get_index_money_flow",
+        "src.api.market_index.index_fund_flow.get_index_money_flow",
         _fake_get_index_money_flow,
     )
 

@@ -10,7 +10,7 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.service.大数据.加仓风向标服务 import get_fund_investment_indicators
+from src.service.bigdata.increase_wind_vane_service import get_fund_investment_indicators
 from src.domain.fund.fund_investment_indicator import FundInvestmentIndicator
 from src.db.database_connection import DatabaseConnection  # 新增导入
 from datetime import datetime  # 新增导入，如果需要格式化日期

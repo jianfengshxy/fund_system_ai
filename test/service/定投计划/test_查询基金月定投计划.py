@@ -13,10 +13,10 @@ project_root = os.path.dirname(
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
-from src.API.定投计划管理.SmartPlan import DEFAULT_USER, getFundPlanList
-from src.service.定投管理.智能定投.批量月定投创建 import get_existing_monthly_day_map
-from src.service.基金信息.基金信息 import get_all_fund_info
-from src.service.公共服务.trade_time_service import is_trading_time
+from src.api.plan.smart_plan import DEFAULT_USER, getFundPlanList
+from src.service.plan.smart.create_monthly_batch import get_existing_monthly_day_map
+from src.service.fund.fund_info import get_all_fund_info
+from src.service.common.trade_time_service import is_trading_time
 
 logging.basicConfig(level=logging.INFO)
 

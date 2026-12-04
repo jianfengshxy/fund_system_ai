@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from src.bussiness.最优止盈组合.add_new import add_new_funds as add_new_biz
-from src.bussiness.最优止盈组合.increase import increase as increase_biz
-from src.bussiness.最优止盈组合.redeem import redeem as redeem_biz
+from src.business.optimal_profit.add_new import add_new_funds as add_new_biz
+from src.business.optimal_profit.increase import increase as increase_biz
+from src.business.optimal_profit.redeem import redeem as redeem_biz
 from src.common.errors import NonRetriableError, RetriableError, ValidationError
-from src.service.用户管理.用户信息 import get_user_all_info
+from src.service.user.user_info import get_user_all_info
 from src.task.runtime import logger, parse_strategy_event
 
 

@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src.common.errors import NonRetriableError, RetriableError, ValidationError
 from src.domain.user.User import User
-from src.service.用户管理.用户信息 import get_user_all_info
+from src.service.user.user_info import get_user_all_info
 from src.task.runtime import logger, parse_strategy_event
 
 
@@ -47,8 +47,8 @@ def _resolve_sub_account_sets(
 
     返回 (favorite_set, asset_set, first_error)。first_error 非空表示拉取失败。
     """
-    from src.API.组合管理.SubAccountMrg import getSubAssetMultList
-    from src.service.自选基金.自选组合服务 import get_all_group_names
+    from src.api.sub_account.sub_account import getSubAssetMultList
+    from src.service.favor.favor_group_service import get_all_group_names
 
     favorite_names = get_all_group_names(user)
     if not favorite_names:
@@ -107,8 +107,8 @@ def add_new(event, context):
         if not user:
             logger.error(f"获取用户 {account} 信息失败", extra={"action": action})
             return
-        from src.bussiness.自定义组合.add_new import add_new as biz_add_new
-        from src.service.自选基金.自选组合服务 import get_group_funds_by_name
+        from src.business.custom_portfolio.add_new import add_new as biz_add_new
+        from src.service.favor.favor_group_service import get_group_funds_by_name
 
         configs, cfg_err = _build_sub_account_configs_from_payload(payload, require_total_budget=True)
         if cfg_err:
@@ -196,9 +196,9 @@ def increase(event, context):
         if not user:
             logger.error(f"获取用户 {account} 信息失败", extra={"action": action})
             return
-        from src.bussiness.自定义组合.increase import increase as biz_increase
-        from src.service.自选基金.自选组合服务 import get_group_funds_by_name
-        from src.service.资产管理.get_fund_asset_detail import get_sub_account_asset_by_name
+        from src.business.custom_portfolio.increase import increase as biz_increase
+        from src.service.favor.favor_group_service import get_group_funds_by_name
+        from src.service.asset.get_fund_asset_detail import get_sub_account_asset_by_name
 
         configs, cfg_err = _build_sub_account_configs_from_payload(payload, require_total_budget=False)
         if cfg_err:
@@ -296,8 +296,8 @@ def redeem(event, context):
         if not user:
             logger.error(f"获取用户 {account} 信息失败", extra={"action": action})
             return
-        from src.bussiness.自定义组合.redeem import redeem as biz_redeem
-        from src.service.自选基金.自选组合服务 import get_group_funds_by_name
+        from src.business.custom_portfolio.redeem import redeem as biz_redeem
+        from src.service.favor.favor_group_service import get_group_funds_by_name
 
         configs, cfg_err = _build_sub_account_configs_from_payload(payload, require_total_budget=False)
         if cfg_err:

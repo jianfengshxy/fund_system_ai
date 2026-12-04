@@ -12,8 +12,8 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.bussiness.最优止盈组合.revoke import revoke
-from src.service.用户管理.用户信息 import get_user_all_info
+from src.business.optimal_profit.revoke import revoke
+from src.service.user.user_info import get_user_all_info
 from src.domain.user.User import User
 
 logger = logging.getLogger(__name__)

@@ -9,7 +9,7 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.API.登录接口.login import inference_passport_for_bind, login
+from src.api.auth.login import inference_passport_for_bind, login
 from src.domain.user.User import User
 from src.common.constant import DEFAULT_USER
 

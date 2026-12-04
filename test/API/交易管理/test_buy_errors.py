@@ -1,12 +1,12 @@
 import pytest
 import requests
-from src.API.交易管理.buyMrg import commit_order
-from src.API.交易管理.buyMrg import get_trace_id as real_get_trace_id
+from src.api.trade.buy import commit_order
+from src.api.trade.buy import get_trace_id as real_get_trace_id
 from src.common.constant import DEFAULT_USER
 from src.common.errors import RetriableError, ValidationError
 
 def test_commit_order_trace_id_empty_raises_validation(monkeypatch):
-    monkeypatch.setattr("src.API.交易管理.buyMrg.get_trace_id", lambda u: None)
+    monkeypatch.setattr("src.api.trade.buy.get_trace_id", lambda u: None)
     with pytest.raises(ValidationError):
         commit_order(DEFAULT_USER, "SUBNO", "000001", 100.0)
 
@@ -19,7 +19,7 @@ class _Resp:
         return None
 
 def test_commit_order_request_exception_raises_retriable(monkeypatch):
-    monkeypatch.setattr("src.API.交易管理.buyMrg.get_trace_id", lambda u: "trace")
+    monkeypatch.setattr("src.api.trade.buy.get_trace_id", lambda u: "trace")
     def _raise(*args, **kwargs):
         raise requests.exceptions.RequestException("net")
     monkeypatch.setattr("requests.post", _raise)

@@ -1,8 +1,8 @@
 import pytest
 import os
 import sys
-from src.service.基金信息.基金信息 import get_all_fund_info
-from src.API.基金信息.FundRank import get_fund_growth_rate
+from src.service.fund.fund_info import get_all_fund_info
+from src.api.fund.fund_rank import get_fund_growth_rate
 from src.domain.fund.fund_info import FundInfo
 from src.common.constant import DEFAULT_USER
 

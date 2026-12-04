@@ -11,7 +11,7 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.API.组合管理.SubAccountMrg import getSubAccountNoByName
+from src.api.sub_account.sub_account import getSubAccountNoByName
 from src.domain.user import ApiResponse
 from src.domain.sub_account.sub_asset_mult_list_response import SubAssetMultListResponse, SubAccountGroup
 from src.common.constant import DEFAULT_USER

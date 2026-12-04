@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from src.service.公共服务.estimated_profit_service import (
+from src.service.common.estimated_profit_service import (
     calc_estimated_profit_rate,
     compound_profit_rate,
 )

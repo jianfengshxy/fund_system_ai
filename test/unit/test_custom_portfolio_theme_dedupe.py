@@ -40,7 +40,7 @@ def _build_fund_info(
 
 
 def test_custom_add_skips_same_theme_index_with_different_index_code(monkeypatch):
-    service_module = importlib.import_module("src.service.自定义组合算法.自定义组合新增")
+    service_module = importlib.import_module("src.business.custom_portfolio.add_new_algorithm")
     commit_calls = []
 
     user = SimpleNamespace(customer_name="测试用户")
@@ -80,7 +80,7 @@ def test_custom_add_skips_same_theme_index_with_different_index_code(monkeypatch
 
 
 def test_custom_add_init_prefers_higher_heat_index_with_same_theme(monkeypatch):
-    service_module = importlib.import_module("src.service.自定义组合算法.自定义组合新增")
+    service_module = importlib.import_module("src.business.custom_portfolio.add_new_algorithm")
     commit_calls = []
 
     user = SimpleNamespace(customer_name="测试用户")

@@ -30,10 +30,10 @@ if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
 from src.common.constant import DEFAULT_USER
-from src.API.登录接口.login import ensure_user_fresh
-from src.API.市场指数.指数估值走势 import get_index_valuation_trend
-from src.API.市场指数.指数阶段指标 import get_fund_index_stage_performance
-from src.API.市场指数.证券日线K线行情数据 import guess_secid_from_code
+from src.api.auth.login import ensure_user_fresh
+from src.api.market_index.index_valuation_trend import get_index_valuation_trend
+from src.api.market_index.index_stage_indicator import get_fund_index_stage_performance
+from src.api.market_index.security_daily_kline import guess_secid_from_code
 from src.db.database_connection import DatabaseConnection
 
 

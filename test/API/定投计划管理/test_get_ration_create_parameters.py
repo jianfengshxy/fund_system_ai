@@ -12,7 +12,7 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.API.定投计划管理.SmartPlan import getRationCreateParameters
+from src.api.plan.smart_plan import getRationCreateParameters
 from src.domain.fund_plan import ApiResponse, RationCreateParameters, DiscountRate
 from src.common.constant import DEFAULT_USER
 

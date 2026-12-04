@@ -11,12 +11,12 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.service.大数据.加仓风向标服务 import save_fund_investment_indicators
+from src.service.bigdata.increase_wind_vane_service import save_fund_investment_indicators
 from src.common.constant import DEFAULT_USER
 from src.db.database_connection import DatabaseConnection
 from datetime import datetime
-from src.service.大数据.加仓风向标服务 import get_fund_investment_indicators
-from src.service.大数据.加仓风向标服务 import process_fund_investment_indicators  # 确保导入
+from src.service.bigdata.increase_wind_vane_service import get_fund_investment_indicators
+from src.service.bigdata.increase_wind_vane_service import process_fund_investment_indicators  # 确保导入
 from src.db.fund_investment_indicator_repository_impl import FundInvestmentIndicatorRepositoryImpl  # 新增导入
 
 # 配置日志

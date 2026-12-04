@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from src.service.公共服务.estimated_profit_service import compound_profit_rate
+from src.service.common.estimated_profit_service import compound_profit_rate
 
 
 def _build_theme(*, sec_code: str, sec_name: str, isshow: bool = True, corr_1y: float = 0.0):
@@ -57,7 +57,7 @@ def _build_fund_info(
 
 
 def _setup_module(monkeypatch, *, assets, fund_info_map, estimated_change_map):
-    from src.service.黄金多利组合算法 import 黄金多利加仓 as service_module
+    from src.business.gold_duoli import increase_algorithm as service_module
 
     commit_calls = []
 

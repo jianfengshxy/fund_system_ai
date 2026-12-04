@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from src.bussiness.指数数据.index_data_business import sync_latest_snapshot
+from src.business.index_data.index_data_business import sync_latest_snapshot
 from src.task.runtime import logger
 
 

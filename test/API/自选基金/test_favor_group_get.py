@@ -10,7 +10,7 @@ if root_dir not in sys.path:
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
-from src.API.自选基金.FavorFund import get_favor_groups, get_favor_group, add_to_favorites, remove_from_favorites
+from src.api.favor.favor_fund import get_favor_groups, get_favor_group, add_to_favorites, remove_from_favorites
 from src.common.constant import DEFAULT_USER
 
 

@@ -11,7 +11,7 @@ if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
 from src.common.constant import DEFAULT_USER
-from src.service.交易管理.费率查询 import get_0_fee_shares
+from src.service.trade.fee_query import get_0_fee_shares
 
 # 配置日志
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)8s] %(message)s (%(filename)s:%(lineno)d)')

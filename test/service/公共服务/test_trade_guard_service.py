@@ -11,9 +11,9 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.service.公共服务.trade_guard_service import has_buy_submission_on_dates
-from src.API.组合管理.SubAccountMrg import getSubAccountNoByName
-from src.service.基金信息.基金信息 import get_all_fund_info
+from src.service.common.trade_guard_service import has_buy_submission_on_dates
+from src.api.sub_account.sub_account import getSubAccountNoByName
+from src.service.fund.fund_info import get_all_fund_info
 from src.domain.user.User import User
 from src.common.constant import DEFAULT_USER
 

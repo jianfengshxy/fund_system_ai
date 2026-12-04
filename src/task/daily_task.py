@@ -26,18 +26,18 @@ if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
 from src.common.constant import DEFAULT_USER
-from src.service.大数据.增加高频加仓基金到自选组合 import add_frequent_funds_to_fast_profit_group
-from src.service.大数据.增加大数定律基金到自选组合 import add_qualified_funds_to_lln_group
-from src.service.大数据.增加智投平台基金到自选组合 import add_qualified_funds_to_group
-from src.service.大数据.加仓风向标服务 import save_fund_investment_indicators
-from src.service.大数据.删除高频加仓基金到自选组合 import remove_infrequent_funds_from_group
-from src.service.大数据.删除大数定律基金到自选组合 import remove_unqualified_funds_from_lln_group
-from src.service.大数据.删除智投平台基金到自选组合 import remove_unqualified_funds_from_group
-from src.service.数据同步.sync_sub_account_asset import sync_sub_account_daily_asset
-from src.service.数据同步.sync_sub_account_fund_asset import sync_sub_account_fund_asset_daily
-from src.service.数据同步.sync_total_account_fund_asset import sync_total_account_fund_asset_daily
-from src.service.数据同步.sync_user_asset import sync_user_daily_asset
-from src.service.数据同步.sync_user_trade import sync_user_trades_daily
+from src.service.bigdata.add_high_freq_increase import add_frequent_funds_to_fast_profit_group
+from src.service.bigdata.add_law_of_large_numbers import add_qualified_funds_to_lln_group
+from src.service.bigdata.add_smart_platform_funds import add_qualified_funds_to_group
+from src.service.bigdata.increase_wind_vane_service import save_fund_investment_indicators
+from src.service.bigdata.remove_high_freq_increase import remove_infrequent_funds_from_group
+from src.service.bigdata.remove_law_of_large_numbers import remove_unqualified_funds_from_lln_group
+from src.service.bigdata.remove_smart_platform import remove_unqualified_funds_from_group
+from src.service.sync.sync_sub_account_asset import sync_sub_account_daily_asset
+from src.service.sync.sync_sub_account_fund_asset import sync_sub_account_fund_asset_daily
+from src.service.sync.sync_total_account_fund_asset import sync_total_account_fund_asset_daily
+from src.service.sync.sync_user_asset import sync_user_daily_asset
+from src.service.sync.sync_user_trade import sync_user_trades_daily
 from src.task.runtime import logger, parse_strategy_event
 
 

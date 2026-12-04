@@ -12,8 +12,8 @@ if root_dir not in sys.path:
 
 # 修改导入路径，使用正确的导入路径
 from src.common.constant import DEFAULT_USER
-from src.service.定投管理.定投查询.定投查询 import get_all_fund_plan_details
-from src.service.基金信息.基金信息 import get_all_fund_info
+from src.service.plan.query.plan_query import get_all_fund_plan_details
+from src.service.fund.fund_info import get_all_fund_info
 # 配置日志
 logging.basicConfig(level=logging.INFO, format='%(message)s')
 logger = logging.getLogger(__name__)

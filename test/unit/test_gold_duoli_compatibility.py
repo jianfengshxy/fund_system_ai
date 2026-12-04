@@ -171,7 +171,7 @@ def test_gold_duoli_increase_forwards_index_heat_filter_enabled(monkeypatch):
 
 
 def test_business_gold_increase_passes_hqb_ratio_limit_enabled(monkeypatch):
-    from src.bussiness.黄金多利组合 import increase as increase_module
+    from src.business.gold_duoli import increase as increase_module
 
     captured = {}
 
@@ -222,7 +222,7 @@ def test_business_gold_increase_passes_hqb_ratio_limit_enabled(monkeypatch):
 
 
 def test_business_gold_increase_passes_index_heat_filter_enabled(monkeypatch):
-    from src.bussiness.黄金多利组合 import increase as increase_module
+    from src.business.gold_duoli import increase as increase_module
 
     captured = {}
 
@@ -274,7 +274,7 @@ def test_business_gold_increase_passes_index_heat_filter_enabled(monkeypatch):
 
 
 def test_service_increase_gold_funds_bypasses_hqb_limit_when_disabled(monkeypatch):
-    from src.service.黄金多利组合算法 import 黄金多利加仓 as service_module
+    from src.business.gold_duoli import increase_algorithm as service_module
 
     risk_check_calls = []
     commit_calls = []

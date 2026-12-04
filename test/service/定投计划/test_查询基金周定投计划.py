@@ -13,9 +13,9 @@ project_root = os.path.dirname(
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
-from src.API.定投计划管理.SmartPlan import DEFAULT_USER, getFundPlanList
-from src.service.定投管理.智能定投.创建周定投 import get_existing_weekly_day_map
-from src.service.基金信息.基金信息 import get_all_fund_info
+from src.api.plan.smart_plan import DEFAULT_USER, getFundPlanList
+from src.service.plan.smart.create_weekly import get_existing_weekly_day_map
+from src.service.fund.fund_info import get_all_fund_info
 
 logging.basicConfig(level=logging.INFO)
 

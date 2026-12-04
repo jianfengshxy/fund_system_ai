@@ -37,7 +37,7 @@ def _build_fund_info(
 
 
 def _setup_module(monkeypatch, *, holdings, candidates, fund_info_map):
-    service_module = importlib.import_module("src.service.加仓风向标组合算法.加仓风向标新增")
+    service_module = importlib.import_module("src.business.optimal_profit.add_new_algorithm")
     commit_calls = []
 
     user = SimpleNamespace(

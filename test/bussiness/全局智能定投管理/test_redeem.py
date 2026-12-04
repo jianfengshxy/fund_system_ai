@@ -12,10 +12,10 @@ if root_dir not in sys.path:
 
 # 修改导入路径，使用正确的导入路径
 from src.common.constant import DEFAULT_USER, DEFAULT_FUND_PLAN_DETAIL
-from src.bussiness.全局智能定投处理.redeem import redeem
+from src.business.global_plans.redeem import redeem
 from src.domain.fund_plan.fund_plan_detail import FundPlanDetail
 from src.domain.user.User import User
-from src.API.定投计划管理.SmartPlan import getFundRations, getPlanDetailPro
+from src.api.plan.smart_plan import getFundRations, getPlanDetailPro
 
 # 配置日志
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)8s] %(message)s (%(filename)s:%(lineno)d)')

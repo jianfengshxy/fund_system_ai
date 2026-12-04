@@ -1,7 +1,7 @@
 import pytest
 import requests
 from unittest.mock import patch, MagicMock
-from src.API.组合管理.SubAccountMrg import getSubAccountList
+from src.api.sub_account.sub_account import getSubAccountList
 from src.domain.user import ApiResponse
 from src.domain.sub_account.sub_account import SubAccount
 from src.common.constant import DEFAULT_USER

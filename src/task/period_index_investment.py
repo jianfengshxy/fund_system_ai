@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from src.bussiness.组合定投.指数型组合定投管理 import create_plan_by_group_for_index_funds, dissolve_plan_by_group_for_index_funds
+from src.business.portfolio_plan.index_portfolio_plan import create_plan_by_group_for_index_funds, dissolve_plan_by_group_for_index_funds
 from src.common.constant import DEFAULT_USER
 
 

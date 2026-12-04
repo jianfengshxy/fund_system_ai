@@ -14,10 +14,10 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.API.定投计划管理.SmartPlan import getFundPlanList
+from src.api.plan.smart_plan import getFundPlanList
 from src.domain.fund_plan import ApiResponse, FundPlanResponse, PageInfo, FundPlan
 from src.common.constant import DEFAULT_USER, FUND_CODE
-from src.API.登录接口.login import inference_passport_for_bind, login
+from src.api.auth.login import inference_passport_for_bind, login
 
 def test_get_fund_plan_list_success():
     logger = logging.getLogger("TestGetFundPlanList")

@@ -1,6 +1,6 @@
 import pytest
 import requests
-from src.API.交易管理.sellMrg import super_transfer, hqbMakeRedemption, SFT1Transfer
+from src.api.trade.sell import super_transfer, hqbMakeRedemption, SFT1Transfer
 from src.common.constant import DEFAULT_USER
 from src.common.errors import RetriableError, ValidationError
 

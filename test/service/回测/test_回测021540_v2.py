@@ -2,7 +2,7 @@
 """
 基金 021540 - 最近一年交易回测（修正版）
 
-使用 src.service.资产管理.get_all_fund_trades 获取全量交易 + 持仓数据。
+使用 src.service.asset.get_all_fund_trades 获取全量交易 + 持仓数据。
 
 指标：
   - 投资总金额 / 最大持仓金额 / 平均日持有金额
@@ -18,7 +18,7 @@ if root_dir not in sys.path:
 
 from src.common.constant import DEFAULT_USER, DEFAULT_GTOKEN, DEVICE_ID, IOS_CLIENT_INFO, IOS_OS_VERSION, IOS_USER_AGENT, MOBILE_KEY, PHONE_TYPE, PLATFORM, SERVER_VERSION
 from src.common.requests_session import session
-from src.service.资产管理.get_all_fund_trades import get_all_fund_trades
+from src.service.asset.get_all_fund_trades import get_all_fund_trades
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)8s] %(message)s')
 logger = logging.getLogger(__name__)
@@ -148,7 +148,7 @@ def backtest():
     total_invested = info.total_invested              # 全量总投资
 
     # ── Step 1: 获取持仓详情（净值等信息） ──
-    from src.service.资产管理.get_fund_asset_detail import get_fund_total_asset_detail
+    from src.service.asset.get_fund_asset_detail import get_fund_total_asset_detail
     asset_detail = get_fund_total_asset_detail(DEFAULT_USER, FUND_CODE)
     current_shares = asset_detail.available_vol if asset_detail else 0
     current_nav = asset_detail.fund_nav if asset_detail else 0

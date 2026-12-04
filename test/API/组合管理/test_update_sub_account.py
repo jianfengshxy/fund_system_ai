@@ -1,6 +1,6 @@
 import pytest
 import requests
-from src.API.组合管理.SubAccountMrg import createSubAccount, updateSubAccount, getSubAssetMultList
+from src.api.sub_account.sub_account import createSubAccount, updateSubAccount, getSubAssetMultList
 from src.domain.user import ApiResponse
 from src.domain.sub_account.sub_account_response import SubAccountResponse
 from src.domain.sub_account.sub_asset_mult_list_response import SubAssetMultListResponse

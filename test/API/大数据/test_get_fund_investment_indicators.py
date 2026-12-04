@@ -12,7 +12,7 @@ if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
 # 修改导入路径，使用正确的导入路径
-from src.API.大数据.加仓风向标 import getFundInvestmentIndicators
+from src.api.bigdata.increase_wind_vane import getFundInvestmentIndicators
 from src.domain.fund.fund_investment_indicator import FundInvestmentIndicator
 from src.common.constant import DEFAULT_USER
 

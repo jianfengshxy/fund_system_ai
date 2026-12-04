@@ -1,9 +1,9 @@
 import pytest
 import requests
 
-from src.API._core.auth import build_auth_fields
-from src.API._core.client import ApiClient
-from src.API._core.normalize import error_code, error_message, is_auth_error, is_empty_ok, is_success
+from src.api._core.auth import build_auth_fields
+from src.api._core.client import ApiClient
+from src.api._core.normalize import error_code, error_message, is_auth_error, is_empty_ok, is_success
 from src.common.errors import RetriableError, ValidationError
 
 

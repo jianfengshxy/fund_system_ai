@@ -46,7 +46,7 @@ def _build_fund_info(
 
 
 def test_custom_increase_prefers_same_theme_representative_across_different_indices(monkeypatch):
-    service_module = importlib.import_module("src.service.自定义组合算法.自定义组合加仓")
+    service_module = importlib.import_module("src.business.custom_portfolio.increase_algorithm")
     commit_calls = []
 
     user = SimpleNamespace(customer_name="测试用户")
@@ -80,7 +80,7 @@ def test_custom_increase_prefers_same_theme_representative_across_different_indi
     monkeypatch.setattr(service_module, "nav5_gate", lambda *args, **kwargs: True)
     monkeypatch.setattr(service_module, "is_trading_time", lambda *args, **kwargs: True)
     monkeypatch.setattr(
-        "src.service.公共服务.trade_guard_service.has_buy_submission_on_dates",
+        "src.service.common.trade_guard_service.has_buy_submission_on_dates",
         lambda *args, **kwargs: None,
     )
     monkeypatch.setattr(

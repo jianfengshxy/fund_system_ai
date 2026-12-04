@@ -3,7 +3,7 @@ from __future__ import annotations
 import importlib
 
 
-service = importlib.import_module("src.service.自选基金.自选组合服务")
+service = importlib.import_module("src.service.favor.favor_group_service")
 gold_duoli = importlib.import_module("src.task.gold_duoli")
 ApiResponse = importlib.import_module("src.domain.fund_plan.api_response").ApiResponse
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import datetime
 from types import SimpleNamespace
 
-from src.service.公共服务.estimated_profit_service import compound_profit_rate
+from src.service.common.estimated_profit_service import compound_profit_rate
 
 
 def _build_asset(
@@ -46,7 +46,7 @@ def _setup_common_monkeypatch(
     sell_zero_fee_result=True,
     sell_low_fee_result=True,
 ):
-    from src.service.黄金多利组合算法 import 黄金多利止盈 as service_module
+    from src.business.gold_duoli import redeem_algorithm as service_module
 
     zero_fee_calls = []
     low_fee_calls = []

@@ -4,7 +4,7 @@ import importlib
 from types import SimpleNamespace
 
 
-service_module = importlib.import_module("src.service.大数据.增加智投平台基金到自选组合")
+service_module = importlib.import_module("src.service.bigdata.add_smart_platform_funds")
 
 
 def _build_theme(*, sec_code: str, sec_name: str, isshow: bool = True, corr_1y: float = 0.0):

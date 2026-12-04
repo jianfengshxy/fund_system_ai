@@ -1,6 +1,6 @@
 import pytest
 from src.common.constant import DEFAULT_USER
-from src.API.交易管理.trade import get_one_fund_tran_infos
+from src.api.trade.trade import get_one_fund_tran_infos
 
 def test_get_one_fund_tran_infos():
     """

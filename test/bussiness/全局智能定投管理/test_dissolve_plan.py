@@ -7,7 +7,7 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../..
 sys.path.insert(0, project_root)
 
 from src.common.constant import DEFAULT_USER
-from src.bussiness.全局智能定投处理.dissolve_plan import dissolve_daily_plan
+from src.business.global_plans.dissolve_plan import dissolve_daily_plan
 
 # 配置日志
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')

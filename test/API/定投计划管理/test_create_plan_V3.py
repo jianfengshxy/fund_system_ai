@@ -1,5 +1,5 @@
 # 删除外部导入
-# from API.定投计划管理.SmartPlan import createPlanV3 
+# from API.定投计划管理.smart_plan import createPlanV3 
 import requests
 import pytest
 import logging
@@ -14,7 +14,7 @@ if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
 # 只保留内部导入
-from src.API.定投计划管理.SmartPlan import createPlanV3 
+from src.api.plan.smart_plan import createPlanV3 
 from src.common.constant import DEFAULT_USER
 
 # 如果需要保留手动调用的版本，可以使用不同的函数名

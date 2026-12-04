@@ -13,7 +13,7 @@ if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
 from src.common.constant import DEFAULT_USER
-from src.API.资产管理.AssetManager import GetMyAssetMainPartAsync
+from src.api.asset.asset_manager import GetMyAssetMainPartAsync
 
 @pytest.fixture
 def mock_response():

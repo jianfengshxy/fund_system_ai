@@ -7,8 +7,8 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../..
 sys.path.insert(0, project_root)
 
 from src.common.constant import DEFAULT_USER
-from src.service.用户管理.用户信息 import get_user_all_info
-from src.bussiness.组合定投.主动型组合定投管理 import create_plan_by_group, dissolve_plan_by_group
+from src.service.user.user_info import get_user_all_info
+from src.business.portfolio_plan.active_portfolio_plan import create_plan_by_group, dissolve_plan_by_group
 
 # 配置日志
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')

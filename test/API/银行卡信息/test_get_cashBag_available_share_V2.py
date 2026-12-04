@@ -4,7 +4,7 @@ import sys
 import os
 sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 
-from src.API.银行卡信息.CashBag import getCashBagAvailableShareV2
+from src.api.bank.cash_bag import getCashBagAvailableShareV2
 from src.domain.bank.bank import HqbBank
 from src.common.constant import DEFAULT_USER
 

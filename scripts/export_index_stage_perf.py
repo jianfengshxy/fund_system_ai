@@ -18,8 +18,8 @@ logger = logging.getLogger("ExportIndexStagePerf")
 
 from src.db.database_connection import DatabaseConnection
 from src.common.constant import DEFAULT_USER
-from src.API.登录接口.login import ensure_user_fresh
-from src.API.市场指数.指数阶段指标 import get_fund_index_stage_performance
+from src.api.auth.login import ensure_user_fresh
+from src.api.market_index.index_stage_indicator import get_fund_index_stage_performance
 
 # CSV 输出路径（带日期后缀）
 REPORT_DIR = os.path.join(root_dir, "reports")

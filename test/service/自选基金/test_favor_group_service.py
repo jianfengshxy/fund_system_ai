@@ -7,8 +7,8 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.service.自选基金.自选组合服务 import get_group_funds_by_name
-from src.API.自选基金.FavorFund import get_favor_groups, get_favor_group
+from src.service.favor.favor_group_service import get_group_funds_by_name
+from src.api.favor.favor_fund import get_favor_groups, get_favor_group
 from src.common.constant import DEFAULT_USER
 
 

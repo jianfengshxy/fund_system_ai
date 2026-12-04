@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from src.bussiness.特殊止盈.定投固定比率止盈 import process_fixed_ratio_redeem
-from src.service.用户管理.用户信息 import get_user_all_info
+from src.business.fixed_ratio_redeem.fixed_ratio_redeem import process_fixed_ratio_redeem
+from src.service.user.user_info import get_user_all_info
 from src.task.runtime import logger, parse_strategy_event
 
 

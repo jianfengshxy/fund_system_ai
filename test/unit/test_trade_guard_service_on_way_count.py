@@ -25,7 +25,7 @@ def _build_trade(
 
 
 def test_has_buy_submission_on_dates_falls_back_to_asset_on_way_count(monkeypatch):
-    from src.service.公共服务 import trade_guard_service as service_module
+    from src.service.common import trade_guard_service as service_module
 
     late_trade = _build_trade()
     asset = SimpleNamespace(
@@ -59,7 +59,7 @@ def test_has_buy_submission_on_dates_falls_back_to_asset_on_way_count(monkeypatc
 
 def test_has_buy_submission_on_dates_ignores_failed_trade(monkeypatch):
     """失败的交易（受理失败(支付失败)）不构成有效提交，不应阻断次日补投。"""
-    from src.service.公共服务 import trade_guard_service as service_module
+    from src.service.common import trade_guard_service as service_module
 
     failed_trade = _build_trade(
         fund_code="012734",
@@ -99,7 +99,7 @@ def test_has_buy_submission_on_dates_ignores_failed_trade(monkeypatch):
 
 def test_has_buy_submission_on_dates_ignores_canceled_trade_even_if_asset_is_on_way(monkeypatch):
     """撤回交易不构成有效提交，不应再被资产在途数误判为在途。"""
-    from src.service.公共服务 import trade_guard_service as service_module
+    from src.service.common import trade_guard_service as service_module
 
     canceled_trade = _build_trade(
         fund_code="012735",
@@ -139,7 +139,7 @@ def test_has_buy_submission_on_dates_ignores_canceled_trade_even_if_asset_is_on_
 
 def test_has_buy_submission_on_dates_counts_successful_trade(monkeypatch):
     """成功的交易仍应被识别为有效提交。"""
-    from src.service.公共服务 import trade_guard_service as service_module
+    from src.service.common import trade_guard_service as service_module
 
     successful_trade = _build_trade(
         fund_code="004371",

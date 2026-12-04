@@ -12,12 +12,12 @@ if root_dir not in sys.path:
 
 # 修改导入路径，使用正确的导入路径
 from src.common.constant import DEFAULT_USER, DEFAULT_FUND_PLAN_DETAIL
-from src.bussiness.最优止盈组合.redeem import redeem
+from src.business.optimal_profit.redeem import redeem
 from index import redeem as redeem_handler
 import json
 from src.domain.fund_plan.fund_plan_detail import FundPlanDetail
 from src.domain.user.User import User
-from src.API.定投计划管理.SmartPlan import getFundRations, getPlanDetailPro
+from src.api.plan.smart_plan import getFundRations, getPlanDetailPro
 
 # 配置日志
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)8s] %(message)s (%(filename)s:%(lineno)d)')
@@ -40,7 +40,7 @@ def test_redeem_all_users_success():
     """
     # 调用 redeem_all_users 函数
     # 从redeem模块导入redeem_all_users函数
-    from src.bussiness.最优止盈组合.redeem import redeem_all_users
+    from src.business.optimal_profit.redeem import redeem_all_users
     result = redeem_all_users()
  
 

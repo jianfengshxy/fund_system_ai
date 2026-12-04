@@ -14,9 +14,9 @@ if root_dir not in sys.path:
 from src.common.constant import DEFAULT_USER, DEFAULT_FUND_PLAN_DETAIL
 from src.domain.fund_plan.fund_plan_detail import FundPlanDetail
 from src.domain.user.User import User
-from src.API.定投计划管理.SmartPlan import getFundRations, getPlanDetailPro
-from src.bussiness.最优止盈组合.increase import increase
-from src.service.用户管理.用户信息 import get_user_all_info
+from src.api.plan.smart_plan import getFundRations, getPlanDetailPro
+from src.business.optimal_profit.increase import increase
+from src.service.user.user_info import get_user_all_info
 from index import increase as increase_handler
 import json
 

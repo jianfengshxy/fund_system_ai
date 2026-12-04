@@ -10,8 +10,8 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.service.用户管理.用户信息 import get_user_all_info
-from src.bussiness.最优止盈组合.add_new import add_new_funds
+from src.service.user.user_info import get_user_all_info
+from src.business.optimal_profit.add_new import add_new_funds
 from src.common.constant import DEFAULT_USER
 from index import add_new
 import json

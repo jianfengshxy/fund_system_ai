@@ -456,7 +456,7 @@ def _load_default_user():
     user = None
     try:
         # 局部导入避免循环引用
-        from src.service.用户管理.用户信息 import get_user_all_info
+        from src.service.user.user_info import get_user_all_info
         
         # get_user_all_info 内部逻辑：内存缓存 -> 文件缓存 -> 数据库 -> 登录
         user = get_user_all_info(target_account, password)
@@ -660,7 +660,7 @@ def get_hqb_ratio_threshold():
 HQB_RATIO_THRESHOLD = get_hqb_ratio_threshold()
 
 def _load_qiu_xiaoyu():
-    from src.service.用户管理.用户信息 import get_user_all_info
+    from src.service.user.user_info import get_user_all_info
     return get_user_all_info("13918797997", "Zj951103")
 
 # 模块级“常量”：惰性加载，使用/打印时才真正获取用户信息

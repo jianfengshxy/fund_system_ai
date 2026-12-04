@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from src.bussiness.黄金多利组合.increase import increase as gold_increase_biz
-from src.bussiness.黄金多利组合.redeem import redeem as gold_redeem_biz
-from src.service.用户管理.用户信息 import get_user_all_info
+from src.business.gold_duoli.increase import increase as gold_increase_biz
+from src.business.gold_duoli.redeem import redeem as gold_redeem_biz
+from src.service.user.user_info import get_user_all_info
 from src.task.runtime import logger, parse_strategy_event
 
 
@@ -153,7 +153,7 @@ def _merge_favorites_funds(
     default_limit: Optional[float],
     extra: Dict[str, Any],
 ) -> Tuple[List[Dict[str, Any]], int, int]:
-    from src.service.自选基金.自选组合服务 import resolve_group_by_name
+    from src.service.favor.favor_group_service import resolve_group_by_name
 
     group_name_key = str(group_name).strip()
     group_result = resolve_group_by_name(group_name_key, user)

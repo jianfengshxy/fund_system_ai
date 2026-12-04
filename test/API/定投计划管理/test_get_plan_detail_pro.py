@@ -14,7 +14,7 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.API.定投计划管理.SmartPlan import getPlanDetailPro
+from src.api.plan.smart_plan import getPlanDetailPro
 from src.domain.fund_plan import ApiResponse
 from src.domain.fund_plan.fund_plan_detail import FundPlanDetail  # 修改为直接从子模块导入
 from src.common.constant import DEFAULT_USER

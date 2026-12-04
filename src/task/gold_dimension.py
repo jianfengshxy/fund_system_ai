@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from src.bussiness.黄金异次元.increase import increase as increase_biz
-from src.bussiness.黄金异次元.redeem import redeem as redeem_biz
-from src.service.用户管理.用户信息 import get_user_all_info
+from src.business.gold_dimension.increase import increase as increase_biz
+from src.business.gold_dimension.redeem import redeem as redeem_biz
+from src.service.user.user_info import get_user_all_info
 from src.task.runtime import logger, parse_strategy_event
 
 

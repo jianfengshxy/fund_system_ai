@@ -11,7 +11,7 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.service.交易管理.交易查询 import count_success_trades_on_prev_nav_day
+from src.service.trade.trade_query import count_success_trades_on_prev_nav_day
 from src.common.constant import DEFAULT_USER
 
 # 配置日志

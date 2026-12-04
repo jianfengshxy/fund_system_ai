@@ -7,8 +7,8 @@ project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(o
 sys.path.insert(0, project_root)
 
 from src.domain.user.User import User
-from src.service.用户管理.用户信息 import get_user_all_info
-from src.service.定投管理.组合定投.组合定投管理 import create_period_investment_by_group
+from src.service.user.user_info import get_user_all_info
+from src.service.plan.portfolio.portfolio_plan import create_period_investment_by_group
 from src.common.constant import DEFAULT_USER
 
 # 配置 logger

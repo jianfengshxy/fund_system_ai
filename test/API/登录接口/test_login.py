@@ -1,5 +1,5 @@
 import pytest
-from src.API.登录接口.login import login
+from src.api.auth.login import login
 from src.domain.user import User
 
 @pytest.mark.skip(reason="手工指定调用")

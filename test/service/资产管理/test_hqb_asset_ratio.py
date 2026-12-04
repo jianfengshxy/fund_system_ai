@@ -11,7 +11,7 @@ root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from src.API.资产管理.AssetManager import GetMyAssetMainPartAsync
+from src.api.asset.asset_manager import GetMyAssetMainPartAsync
 from src.common.constant import DEFAULT_USER
 
 # 配置日志

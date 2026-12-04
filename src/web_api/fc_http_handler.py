@@ -8,10 +8,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from typing import Any
 
-from src.API.基金信息.FundInfo import getFundInfo, updateFundEstimatedValue
-from src.API.基金信息.FundRank import get_fund_volatility, get_nav_rank
-from src.API.登录接口.login import ensure_user_fresh
-from src.API.组合管理.SubAccountMrg import getSubAccountList, getSubAssetMultList
+from src.api.fund.fund_info import getFundInfo, updateFundEstimatedValue
+from src.api.fund.fund_rank import get_fund_volatility, get_nav_rank
+from src.api.auth.login import ensure_user_fresh
+from src.api.sub_account.sub_account import getSubAccountList, getSubAssetMultList
 from src.common.aliyun_fc_openapi import FcOpenApiClient
 from src.common.logger import get_logger
 from src.common.constant import DEFAULT_USER
@@ -19,8 +19,8 @@ from src.domain.sub_account.sub_account import SubAccount
 from src.domain.user import ApiResponse
 from src.scheduled_task_manager import compute_next_run, get_scheduler
 from src.db.database_connection import DatabaseConnection
-from src.service.资产管理.get_fund_asset_detail import get_sub_account_asset_by_name
-from src.service.公共服务.estimated_profit_service import calc_estimated_change
+from src.service.asset.get_fund_asset_detail import get_sub_account_asset_by_name
+from src.service.common.estimated_profit_service import calc_estimated_change
 
 logger = get_logger(__name__)
 
@@ -408,8 +408,8 @@ def _handle_portfolio_details(portfolio_name: str):
     if asset_details_list:
 
         def _enrich(asset):
-            from src.service.基金信息.基金信息 import get_all_fund_info
-            from src.service.公共服务.fund_theme_group_service import get_primary_theme
+            from src.service.fund.fund_info import get_all_fund_info
+            from src.service.common.fund_theme_group_service import get_primary_theme
 
             fund_info = get_all_fund_info(user, asset.fund_code)
             if not fund_info:
@@ -504,7 +504,7 @@ def _handle_portfolios():
 
 def _handle_fund_detail(fund_code: str):
     user = ensure_user_fresh(DEFAULT_USER, 600)
-    from src.service.基金信息.基金信息 import get_all_fund_info
+    from src.service.fund.fund_info import get_all_fund_info
     fund_info = get_all_fund_info(user, fund_code)
     if not fund_info:
         return None

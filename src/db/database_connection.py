@@ -65,9 +65,11 @@ class DatabaseConnection:
         try:
             cursor = conn.cursor(dictionary=True)
             cursor.execute(sql, params or ())
-            result = cursor.fetchall() if cursor.with_rows else []
+            if cursor.with_rows:
+                # 只读查询无需提交，省去一次网络往返（远程 RDS 上开销明显）
+                return cursor.fetchall()
             conn.commit()
-            return result
+            return []
         finally:
             if cursor is not None:
                 cursor.close()

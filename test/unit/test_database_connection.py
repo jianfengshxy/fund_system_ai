@@ -82,7 +82,8 @@ def test_execute_query_returns_rows_and_closes_resources(monkeypatch):
     result = db.execute_query("SELECT 1")
 
     assert result == [{"value": 1}]
-    assert connection.committed is True
+    # 只读查询不再额外提交，避免多一次网络往返
+    assert connection.committed is False
     assert cursor.closed is True
     assert connection.closed is True
 

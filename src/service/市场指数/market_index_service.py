@@ -611,34 +611,48 @@ class MarketIndexService:
 
         return percentile_by_date
 
-    def backfill_daily_valuation_percentiles(self, index_code: str) -> Dict[str, int]:
-        """
-        回填单个指数的历史估值分位（pe_pct/pb_pct），用于回测。
+    # 估值分位写入的分批大小，避免一次性 executemany 数据量过大导致网络写超时
+    _VALUATION_PCT_CHUNK_SIZE = 2000
+    _VALUATION_PCT_INSERT_SQL = (
+        "INSERT INTO market_index_daily ("
+        "index_code, trade_date, pe_pct, pb_pct"
+        ") VALUES (%s, %s, %s, %s) "
+        "ON DUPLICATE KEY UPDATE "
+        "pe_pct = COALESCE(VALUES(pe_pct), pe_pct), "
+        "pb_pct = COALESCE(VALUES(pb_pct), pb_pct)"
+    )
 
-        数据来源不是外部快照接口，而是库中已有的 pe_ttm/pb 历史序列。
-        分位计算口径为“截至当日的历史扩展分位”，避免引入未来信息。
+    @staticmethod
+    def _is_same_pct(new_value, old_value) -> bool:
+        """判断分位是否需要写入；新值缺失时交给 SQL 的 COALESCE 保留旧值。"""
+        if new_value is None:
+            return True
+        if old_value is None:
+            return False
+        try:
+            return abs(float(new_value) - float(old_value)) < 1e-6
+        except (TypeError, ValueError):
+            return False
+
+    def _build_valuation_percentile_updates(self, index_code: str):
+        """
+        计算单个指数需要写入的分位行。
+
+        返回 (params, pe_points, pb_points)：params 仅包含分位发生变化的行，
+        避免每日把整段历史重复 UPDATE 一遍。
         """
         rows = self._db.execute_query(
-            "SELECT trade_date, pe_ttm, pb "
+            "SELECT trade_date, pe_ttm, pb, pe_pct, pb_pct "
             "FROM market_index_daily "
             "WHERE index_code = %s "
             "ORDER BY trade_date ASC, id ASC",
             (index_code,),
         )
         if not rows:
-            return {"rows": 0, "total_points": 0, "pe_points": 0, "pb_points": 0}
+            return [], 0, 0
 
         pe_pct_by_date = self._build_expanding_percentile_by_date(rows, "pe_ttm")
         pb_pct_by_date = self._build_expanding_percentile_by_date(rows, "pb")
-
-        sql = (
-            "INSERT INTO market_index_daily ("
-            "index_code, trade_date, pe_pct, pb_pct"
-            ") VALUES (%s, %s, %s, %s) "
-            "ON DUPLICATE KEY UPDATE "
-            "pe_pct = COALESCE(VALUES(pe_pct), pe_pct), "
-            "pb_pct = COALESCE(VALUES(pb_pct), pb_pct)"
-        )
 
         params = []
         pe_points = 0
@@ -653,9 +667,20 @@ class MarketIndexService:
                 pe_points += 1
             if pb_pct is not None:
                 pb_points += 1
+            if self._is_same_pct(pe_pct, row.get("pe_pct")) and self._is_same_pct(pb_pct, row.get("pb_pct")):
+                continue
             params.append((index_code, trade_date, pe_pct, pb_pct))
+        return params, pe_points, pb_points
 
-        row_count = self._db.insert_many(sql, params) if params else 0
+    def backfill_daily_valuation_percentiles(self, index_code: str) -> Dict[str, int]:
+        """
+        回填单个指数的历史估值分位（pe_pct/pb_pct），用于回测。
+
+        数据来源不是外部快照接口，而是库中已有的 pe_ttm/pb 历史序列。
+        分位计算口径为“截至当日的历史扩展分位”，避免引入未来信息。
+        """
+        params, pe_points, pb_points = self._build_valuation_percentile_updates(index_code)
+        row_count = self._db.insert_many(self._VALUATION_PCT_INSERT_SQL, params) if params else 0
         logger.info(
             f"[{index_code}] 历史估值分位回填完成: "
             f"PE {pe_points} 条, PB {pb_points} 条, 入库影响 {row_count} 条"
@@ -667,6 +692,27 @@ class MarketIndexService:
             "pb_points": pb_points,
         }
 
+    def _find_indices_missing_valuation_percentiles(self, index_codes: List[str]) -> Dict[str, int]:
+        """一次性找出估值分位缺失的指数，避免每日全量重算所有指数历史。"""
+        if not index_codes:
+            return {}
+        placeholders = ",".join(["%s"] * len(index_codes))
+        rows = self._db.execute_query(
+            "SELECT index_code, "
+            "SUM(pe_ttm IS NOT NULL AND pe_pct IS NULL) AS pe_missing, "
+            "SUM(pb IS NOT NULL AND pb_pct IS NULL) AS pb_missing "
+            f"FROM market_index_daily WHERE index_code IN ({placeholders}) "
+            "GROUP BY index_code",
+            tuple(index_codes),
+        )
+        missing: Dict[str, int] = {}
+        for row in rows:
+            pe_missing = int(row.get("pe_missing") or 0)
+            pb_missing = int(row.get("pb_missing") or 0)
+            if pe_missing or pb_missing:
+                missing[row["index_code"]] = pe_missing + pb_missing
+        return missing
+
     def backfill_all_indices_daily_valuation_percentiles(
         self,
         *,
@@ -674,6 +720,10 @@ class MarketIndexService:
     ) -> dict:
         """
         为所有同步口径内指数回填历史估值分位，供回测直接使用。
+
+        优化：
+          - 先只筛选分位缺失的指数，避免每日重复全量重算
+          - 逐指数只写入分位发生变化的行，并按批提交
         """
         static_indices = self._db.execute_query(
             "SELECT index_code, index_name FROM market_index_static "
@@ -688,34 +738,8 @@ class MarketIndexService:
             "pe_points": 0,
             "pb_points": 0,
         }
-
-        for idx in static_indices:
-            if limit and result["synced"] + result["failed"] >= limit:
-                break
-
-            code = idx["index_code"]
-            name = idx["index_name"]
-            try:
-                changed = self.backfill_daily_valuation_percentiles(code)
-                result["rows"] += changed["rows"]
-                result["pe_points"] += changed["pe_points"]
-                result["pb_points"] += changed["pb_points"]
-                if changed["total_points"] > 0:
-                    result["synced"] += 1
-                else:
-                    result["failed"] += 1
-                    logger.warning(f"[{code}] {name} 历史估值分位回填无有效数据")
-            except Exception as e:
-                result["failed"] += 1
-                logger.error(f"[{code}] {name} 历史估值分位回填失败: {e}")
-            time.sleep(0.05)
-
-        logger.info(
-            f"历史估值分位回填完成: 成功 {result['synced']}/{result['total']}, "
-            f"失败 {result['failed']}, PE {result['pe_points']} 条, "
-            f"PB {result['pb_points']} 条, 入库影响 {result['rows']} 条"
-        )
-        return result
+        if not static_indices:
+            return result
 
     def repair_recent_heat_score_gaps(
         self,

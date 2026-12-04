@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, Dict, List
@@ -30,6 +31,9 @@ from src.db.database_connection import DatabaseConnection
 
 
 logger = get_logger(__name__)
+
+# 主题详情快照并发度：接口对并发较敏感，取保守值
+THEME_SYNC_MAX_WORKERS = 5
 
 
 class MarketThemeService:
@@ -460,16 +464,21 @@ class MarketThemeService:
         realtime_result = self.sync_all_themes_realtime_daily(user)
         result["rows"] += realtime_result.get("rows", 0)
         result["realtime"] = realtime_result
-        for item in themes:
-            theme_code = item["theme_code"]
-            try:
-                detail_rows = self._sync_theme_detail_snapshot(user, theme_code)
-                result["rows"] += detail_rows
-                result["synced"] += 1
-            except Exception as exc:
-                result["failed"] += 1
-                logger.error(f"[{theme_code}] 主题最新快照同步失败: {exc}")
-            time.sleep(0.05)
+
+        with ThreadPoolExecutor(max_workers=THEME_SYNC_MAX_WORKERS) as executor:
+            future_map = {
+                executor.submit(self._sync_theme_detail_snapshot, user, item["theme_code"]):
+                    item["theme_code"]
+                for item in themes
+            }
+            for future in as_completed(future_map):
+                theme_code = future_map[future]
+                try:
+                    result["rows"] += future.result()
+                    result["synced"] += 1
+                except Exception as exc:  # 单个主题失败不影响整体
+                    result["failed"] += 1
+                    logger.error(f"[{theme_code}] 主题最新快照同步失败: {exc}")
 
         change_rows = self.fill_period_changes()
         result["period_changes"] = change_rows

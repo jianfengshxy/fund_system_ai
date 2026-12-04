@@ -22,6 +22,7 @@ if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional, List, Dict
 
 from src.common.logger import get_logger
@@ -31,6 +32,31 @@ from src.db.database_connection import DatabaseConnection
 logger = get_logger(__name__)
 
 SYNC_TYPE_NAMES = ("宽基", "行业", "主题", "海外", "策略")
+
+# 指数同步并发度：行情接口对高频并发较敏感，取保守值
+INDEX_SYNC_MAX_WORKERS = 4
+
+
+def _run_index_tasks(codes: List[str], worker) -> Dict[str, tuple]:
+    """
+    按指数并发执行外部接口任务，单个指数失败不影响其它指数。
+
+    Returns:
+        {index_code: (是否成功, 结果或异常对象)}
+    """
+    outcomes: Dict[str, tuple] = {}
+    if not codes:
+        return outcomes
+    with ThreadPoolExecutor(max_workers=INDEX_SYNC_MAX_WORKERS) as executor:
+        future_map = {executor.submit(worker, code): code for code in codes}
+        for future in as_completed(future_map):
+            code = future_map[future]
+            try:
+                outcomes[code] = (True, future.result())
+            except Exception as exc:  # 单个指数失败不应中断整体同步
+                outcomes[code] = (False, exc)
+    return outcomes
+
 
 # 重点关注的指数：即使不在市场指数列表 API 中也要手动注册
 PRIORITY_INDICES: List[Dict] = [
@@ -320,24 +346,23 @@ class MarketIndexService:
             "WHERE type_name IN (%s,%s,%s,%s,%s) ORDER BY index_code",
             SYNC_TYPE_NAMES,
         )
-        result = {"total": len(static_indices), "synced": 0, "failed": 0}
+        targets = static_indices[:limit] if limit else static_indices
+        result = {"total": len(targets), "synced": 0, "failed": 0}
 
-        for idx in static_indices:
-            if limit and result["synced"] + result["failed"] >= limit:
-                break
-            code = idx["index_code"]
-            name = idx["index_name"]
-            try:
-                changed = self.sync_daily_price_flow_batch(user, code, range_type)
-                if changed:
-                    result["synced"] += 1
-                else:
-                    result["failed"] += 1
-                    logger.warning(f"[{code}] {name} 最新日数据同步无返回")
-            except Exception as e:
+        names = {idx["index_code"]: idx["index_name"] for idx in targets}
+        outcomes = _run_index_tasks(
+            [idx["index_code"] for idx in targets],
+            lambda code: self.sync_daily_price_flow_batch(user, code, range_type),
+        )
+        for code, (ok, payload) in outcomes.items():
+            if ok and payload:
+                result["synced"] += 1
+            elif ok:
                 result["failed"] += 1
-                logger.error(f"[{code}] {name} 最新日数据同步失败: {e}")
-            time.sleep(0.1)
+                logger.warning(f"[{code}] {names[code]} 最新日数据同步无返回")
+            else:
+                result["failed"] += 1
+                logger.error(f"[{code}] {names[code]} 最新日数据同步失败: {payload}")
 
         logger.info(
             f"最新日数据同步完成: 成功 {result['synced']}/{result['total']}, 失败 {result['failed']}"
@@ -543,37 +568,36 @@ class MarketIndexService:
             "WHERE type_name IN (%s,%s,%s,%s,%s) ORDER BY index_code",
             SYNC_TYPE_NAMES,
         )
+        targets = static_indices[:limit] if limit else static_indices
         result = {
-            "total": len(static_indices),
+            "total": len(targets),
             "synced": 0,
             "failed": 0,
             "rows": 0,
             "heat_points": 0,
         }
 
-        for idx in static_indices:
-            if limit and result["synced"] + result["failed"] >= limit:
-                break
-
-            code = idx["index_code"]
-            name = idx["index_name"]
-            try:
-                changed = self.backfill_heat_score_history_batch(
-                    user,
-                    code,
-                    range_type=range_type,
-                )
-                result["rows"] += changed["rows"]
-                result["heat_points"] += changed["heat_points"]
-                if changed["total_points"] > 0:
-                    result["synced"] += 1
-                else:
-                    result["failed"] += 1
-                    logger.warning(f"[{code}] {name} 资金热度历史回填无返回")
-            except Exception as e:
+        names = {idx["index_code"]: idx["index_name"] for idx in targets}
+        outcomes = _run_index_tasks(
+            [idx["index_code"] for idx in targets],
+            lambda code: self.backfill_heat_score_history_batch(
+                user,
+                code,
+                range_type=range_type,
+            ),
+        )
+        for code, (ok, payload) in outcomes.items():
+            if not ok:
                 result["failed"] += 1
-                logger.error(f"[{code}] {name} 资金热度历史回填失败: {e}")
-            time.sleep(0.1)
+                logger.error(f"[{code}] {names[code]} 资金热度历史回填失败: {payload}")
+                continue
+            result["rows"] += payload["rows"]
+            result["heat_points"] += payload["heat_points"]
+            if payload["total_points"] > 0:
+                result["synced"] += 1
+            else:
+                result["failed"] += 1
+                logger.warning(f"[{code}] {names[code]} 资金热度历史回填无返回")
 
         logger.info(
             f"资金热度历史回填完成: 成功 {result['synced']}/{result['total']}, "
@@ -680,7 +704,10 @@ class MarketIndexService:
         分位计算口径为“截至当日的历史扩展分位”，避免引入未来信息。
         """
         params, pe_points, pb_points = self._build_valuation_percentile_updates(index_code)
-        row_count = self._db.insert_many(self._VALUATION_PCT_INSERT_SQL, params) if params else 0
+        row_count = 0
+        for start in range(0, len(params), self._VALUATION_PCT_CHUNK_SIZE):
+            chunk = params[start:start + self._VALUATION_PCT_CHUNK_SIZE]
+            row_count += self._db.insert_many(self._VALUATION_PCT_INSERT_SQL, chunk)
         logger.info(
             f"[{index_code}] 历史估值分位回填完成: "
             f"PE {pe_points} 条, PB {pb_points} 条, 入库影响 {row_count} 条"
@@ -740,6 +767,42 @@ class MarketIndexService:
         }
         if not static_indices:
             return result
+
+        targets = static_indices[:limit] if limit else static_indices
+        result["total"] = len(targets)
+
+        missing = self._find_indices_missing_valuation_percentiles(
+            [idx["index_code"] for idx in targets]
+        )
+        if not missing:
+            logger.info(f"历史估值分位回填完成: 无缺失，跳过 {len(targets)} 个指数")
+            return result
+
+        for idx in targets:
+            code = idx["index_code"]
+            if code not in missing:
+                continue
+            name = idx["index_name"]
+            try:
+                changed = self.backfill_daily_valuation_percentiles(code)
+                result["rows"] += changed["rows"]
+                result["pe_points"] += changed["pe_points"]
+                result["pb_points"] += changed["pb_points"]
+                if changed["total_points"] > 0:
+                    result["synced"] += 1
+                else:
+                    result["failed"] += 1
+                    logger.warning(f"[{code}] {name} 历史估值分位回填无有效数据")
+            except Exception as e:
+                result["failed"] += 1
+                logger.error(f"[{code}] {name} 历史估值分位回填失败: {e}")
+
+        logger.info(
+            f"历史估值分位回填完成: 成功 {result['synced']}/{result['total']}, "
+            f"失败 {result['failed']}, PE {result['pe_points']} 条, "
+            f"PB {result['pb_points']} 条, 入库影响 {result['rows']} 条"
+        )
+        return result
 
     def repair_recent_heat_score_gaps(
         self,
@@ -850,7 +913,8 @@ class MarketIndexService:
 
     # ===================== 阶段指标（正收益概率/平均收益率/PE百分位/PB百分位） =====================
 
-    def sync_stage_performance(self, user: User, index_code: str) -> bool:
+    def sync_stage_performance(self, user: User, index_code: str,
+                               record_id: Optional[int] = None) -> bool:
         """
         获取并写入指数的阶段涨跌幅指标到最新交易日记录。
 
@@ -860,8 +924,13 @@ class MarketIndexService:
           PEP100_Y/TRY/FY/TY      → pe_percentile_y/try/fy/ty (PE 阶段百分位)
           PBP100_Y/TRY/FY/TY      → pb_percentile_y/try/fy/ty (PB 阶段百分位)
 
+        Args:
+            user: 认证用户
+            index_code: 指数代码
+            record_id: 最新日频记录 id；由调用方批量查询传入，避免逐指数查库
+
         Returns:
-            是否更新成功
+            是否成功拿到并写入阶段指标
         """
         from src.API.市场指数.指数阶段指标 import get_fund_index_stage_performance
 
@@ -870,17 +939,17 @@ class MarketIndexService:
             logger.warning(f"[{index_code}] 阶段指标无返回数据")
             return False
 
-        # 找到该指数最新的一条日频记录
-        latest = self._db.execute_query(
-            "SELECT id FROM market_index_daily WHERE index_code = %s "
-            "ORDER BY trade_date DESC LIMIT 1",
-            (index_code,),
-        )
-        if not latest:
-            logger.warning(f"[{index_code}] market_index_daily 中无历史数据，先同步日数据")
-            return False
-
-        record_id = latest[0]["id"]
+        if record_id is None:
+            # 找到该指数最新的一条日频记录
+            latest = self._db.execute_query(
+                "SELECT id FROM market_index_daily WHERE index_code = %s "
+                "ORDER BY trade_date DESC LIMIT 1",
+                (index_code,),
+            )
+            if not latest:
+                logger.warning(f"[{index_code}] market_index_daily 中无历史数据，先同步日数据")
+                return False
+            record_id = latest[0]["id"]
 
         def _val(key):
             """将 API 返回值转为可存 DECIMAL 的类型（'--' / '' → None）"""
@@ -910,43 +979,70 @@ class MarketIndexService:
             ),
         )
         logger.info(f"[{index_code}] 阶段指标入库: {rows} 行")
-        return rows > 0
+        # MySQL 的 rowcount 表示“实际变更行数”，同值重复写入会是 0，
+        # 因此这里只要更新语句执行成功就视为同步成功，不再用行数判断。
+        return True
 
     def sync_all_indices_stage_performance(self, user: User, limit: Optional[int] = None) -> dict:
         """
         为 static 表中所有指数同步阶段指标。
 
-        只处理 market_index_daily 中有日数据且在同步类型口径中的指数。
+        优化：
+          - 一次查询同时取到每个指数的最新日记录及其阶段字段，避免逐指数查库
+          - 无日数据的指数、以及最新记录已填过阶段指标的指数直接跳过，不再请求外部接口
 
         Returns:
-            {"total": int, "synced": int, "failed": int, "no_daily_data": int}
+            {"total": int, "synced": int, "skipped": int, "failed": int, "no_daily_data": int}
         """
         static_indices = self._db.execute_query(
-            "SELECT index_code, index_name FROM market_index_static "
-            "WHERE type_name IN (%s,%s,%s,%s,%s) ORDER BY index_code",
+            "SELECT s.index_code, s.index_name, d.id AS record_id, "
+            "d.profit_rate_y, d.pe_percentile_y "
+            "FROM market_index_static s "
+            "LEFT JOIN market_index_daily d ON d.index_code = s.index_code "
+            "  AND d.trade_date = ("
+            "    SELECT MAX(trade_date) FROM market_index_daily WHERE index_code = s.index_code"
+            "  ) "
+            "WHERE s.type_name IN (%s,%s,%s,%s,%s) ORDER BY s.index_code",
             SYNC_TYPE_NAMES,
         )
-        result = {"total": len(static_indices), "synced": 0,
+        targets = static_indices[:limit] if limit else static_indices
+        result = {"total": len(targets), "synced": 0, "skipped": 0,
                   "failed": 0, "no_daily_data": 0}
 
-        for idx in static_indices:
-            if limit and result["synced"] + result["failed"] + result["no_daily_data"] >= limit:
-                break
+        names = {}
+        record_ids = {}
+        pending = []
+        for idx in targets:
             code = idx["index_code"]
-            name = idx["index_name"]
-            try:
-                ok = self.sync_stage_performance(user, code)
-                if ok:
-                    result["synced"] += 1
-                else:
-                    result["no_daily_data"] += 1
-            except Exception as e:
+            names[code] = idx["index_name"]
+            if idx.get("record_id") is None:
+                result["no_daily_data"] += 1
+                continue
+            if idx.get("profit_rate_y") is not None or idx.get("pe_percentile_y") is not None:
+                # 最新交易日的阶段指标已写入（部分指数只有 PE/PB 分位），无需重复请求接口
+                result["skipped"] += 1
+                continue
+            record_ids[code] = idx["record_id"]
+            pending.append(code)
+
+        outcomes = _run_index_tasks(
+            pending,
+            lambda code: self.sync_stage_performance(
+                user, code, record_id=record_ids[code]
+            ),
+        )
+        for code, (ok, payload) in outcomes.items():
+            if not ok:
                 result["failed"] += 1
-                logger.error(f"[{code}] {name} 阶段指标同步失败: {e}")
-            time.sleep(0.1)
+                logger.error(f"[{code}] {names[code]} 阶段指标同步失败: {payload}")
+            elif payload:
+                result["synced"] += 1
+            else:
+                result["failed"] += 1
+                logger.warning(f"[{code}] {names[code]} 阶段指标无返回数据")
 
         logger.info(
-            f"阶段指标同步完成: 成功 {result['synced']}, "
+            f"阶段指标同步完成: 成功 {result['synced']}, 跳过 {result['skipped']}, "
             f"无日数据 {result['no_daily_data']}, 失败 {result['failed']}"
         )
         return result

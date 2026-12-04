@@ -117,18 +117,33 @@ def sync_latest_snapshot(
         range_type=daily_range_type,
         limit=daily_limit,
     )
+    logger.info(f"分段耗时 - 日数据同步: {time.time() - t0:.1f} 秒")
+
+    t1 = time.time()
     heat_backfill_result = svc.backfill_all_indices_heat_score_history(
         user,
         range_type=heat_backfill_range_type,
         limit=daily_limit,
     )
+    logger.info(f"分段耗时 - 资金热度回填: {time.time() - t1:.1f} 秒")
 
+    t1 = time.time()
     valuation_pct_result = svc.backfill_all_indices_daily_valuation_percentiles(
         limit=daily_limit,
     )
+    logger.info(f"分段耗时 - 估值分位回填: {time.time() - t1:.1f} 秒")
+
+    t1 = time.time()
     change_rows = svc.fill_period_changes()
+    logger.info(f"分段耗时 - 周期涨跌幅: {time.time() - t1:.1f} 秒")
+
+    t1 = time.time()
     stage_result = svc.sync_all_indices_stage_performance(user, limit=stage_limit)
+    logger.info(f"分段耗时 - 阶段指标: {time.time() - t1:.1f} 秒")
+
+    t1 = time.time()
     theme_result = sync_theme_latest_snapshot(user)
+    logger.info(f"分段耗时 - 主题快照: {time.time() - t1:.1f} 秒")
 
     result = {
         "daily": daily_result,
@@ -151,7 +166,8 @@ def sync_latest_snapshot(
         f"PB {valuation_pct_result['pb_points']} 条), "
         f"周期涨跌幅 {change_rows} 行, "
         f"阶段指标 {stage_result['synced']}/{stage_result['total']} "
-        f"(失败 {stage_result['failed']}, 无日数据 {stage_result['no_daily_data']}), "
+        f"(跳过 {stage_result.get('skipped', 0)}, 失败 {stage_result['failed']}, "
+        f"无日数据 {stage_result['no_daily_data']}), "
         f"主题快照 {theme_result['daily']['synced']}/{theme_result['daily']['total']} "
         f"(失败 {theme_result['daily']['failed']}, "
         f"静态初始化 skipped={theme_result['init_static'].get('skipped')}, "

@@ -49,9 +49,6 @@ assets/
 AccessKey.csv
 package-lock.json
 package.json
-vercel.json
-.vercel/
-.vercelignore
 .editorconfig
 .gitattributes
 .prettierrc

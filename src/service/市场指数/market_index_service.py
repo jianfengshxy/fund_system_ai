@@ -577,6 +577,7 @@ class MarketIndexService:
         result = {
             "total": len(targets),
             "synced": 0,
+            "no_data": 0,
             "failed": 0,
             "rows": 0,
             "heat_points": 0,
@@ -601,13 +602,14 @@ class MarketIndexService:
             if payload["total_points"] > 0:
                 result["synced"] += 1
             else:
-                result["failed"] += 1
-                logger.warning(f"[{code}] {names[code]} 资金热度历史回填无返回")
+                # 上游没有返回任何热度序列（海外/标普类指数常见），不算程序失败
+                result["no_data"] += 1
+                logger.warning(f"[{code}] {names[code]} 资金热度上游无可用序列")
 
         logger.info(
             f"资金热度历史回填完成: 成功 {result['synced']}/{result['total']}, "
-            f"失败 {result['failed']}, 热度有值 {result['heat_points']} 条, "
-            f"入库影响 {result['rows']} 条"
+            f"无数据 {result['no_data']}, 失败 {result['failed']}, "
+            f"热度有值 {result['heat_points']} 条, 入库影响 {result['rows']} 条"
         )
         return result
 
@@ -765,6 +767,7 @@ class MarketIndexService:
         result = {
             "total": len(static_indices),
             "synced": 0,
+            "skipped": 0,
             "failed": 0,
             "rows": 0,
             "pe_points": 0,
@@ -780,12 +783,14 @@ class MarketIndexService:
             [idx["index_code"] for idx in targets]
         )
         if not missing:
+            result["skipped"] = len(targets)
             logger.info(f"历史估值分位回填完成: 无缺失，跳过 {len(targets)} 个指数")
             return result
 
         for idx in targets:
             code = idx["index_code"]
             if code not in missing:
+                result["skipped"] += 1
                 continue
             name = idx["index_name"]
             try:
@@ -804,8 +809,9 @@ class MarketIndexService:
 
         logger.info(
             f"历史估值分位回填完成: 成功 {result['synced']}/{result['total']}, "
-            f"失败 {result['failed']}, PE {result['pe_points']} 条, "
-            f"PB {result['pb_points']} 条, 入库影响 {result['rows']} 条"
+            f"跳过 {result['skipped']}, 失败 {result['failed']}, "
+            f"PE {result['pe_points']} 条, PB {result['pb_points']} 条, "
+            f"入库影响 {result['rows']} 条"
         )
         return result
 

@@ -347,7 +347,7 @@ class MarketIndexService:
             SYNC_TYPE_NAMES,
         )
         targets = static_indices[:limit] if limit else static_indices
-        result = {"total": len(targets), "synced": 0, "failed": 0}
+        result = {"total": len(targets), "synced": 0, "no_data": 0, "failed": 0}
 
         names = {idx["index_code"]: idx["index_name"] for idx in targets}
         outcomes = _run_index_tasks(
@@ -358,14 +358,16 @@ class MarketIndexService:
             if ok and payload:
                 result["synced"] += 1
             elif ok:
-                result["failed"] += 1
-                logger.warning(f"[{code}] {names[code]} 最新日数据同步无返回")
+                # 上游接口本次没有返回任何数据（停牌/已退市/代码不支持），不算程序失败
+                result["no_data"] += 1
+                logger.warning(f"[{code}] {names[code]} 最新日数据上游无可用数据")
             else:
                 result["failed"] += 1
                 logger.error(f"[{code}] {names[code]} 最新日数据同步失败: {payload}")
 
         logger.info(
-            f"最新日数据同步完成: 成功 {result['synced']}/{result['total']}, 失败 {result['failed']}"
+            f"最新日数据同步完成: 成功 {result['synced']}/{result['total']}, "
+            f"无数据 {result['no_data']}, 失败 {result['failed']}"
         )
         return result
 
@@ -479,14 +481,17 @@ class MarketIndexService:
                 vals.get("change_pct"),
                 vals.get("heat_score"),
             ))
-        count = self._db.insert_many(sql, params) if params else 0
+        affected = self._db.insert_many(sql, params) if params else 0
         logger.info(
-            f"[{index_code}] 价格+热度+成交额+主力净流入入库: {count} 条 "
+            f"[{index_code}] 价格+热度+成交额+主力净流入入库: 序列 {len(params)} 条, "
+            f"实际变更 {affected} 条 "
             f"(热度序列 {len(resp.items) if resp.success and resp.items else 0} 条, "
             f"成交额序列 {len(amount_by_date)} 条, "
             f"主力净流入序列 {len(inflow_by_date)} 条)"
         )
-        return count
+        # 返回“拿到的数据点数”而非 MySQL 变更行数：
+        # 数据与库中一致时 rowcount 为 0，但那属于正常重复同步而非失败。
+        return len(params)
 
     def backfill_heat_score_history_batch(
         self,

@@ -20,8 +20,10 @@ def handler(event=None, context=None):
     logger.info(
         f"指数/主题快照同步完成: "
         f"日数据 {result['daily']['synced']}/{result['daily']['total']}, "
+        f"日数据无数据 {result['daily'].get('no_data', 0)}, "
         f"日数据失败 {result['daily']['failed']}, "
         f"阶段指标 {result['stage']['synced']}/{result['stage']['total']}, "
+        f"阶段指标跳过 {result['stage'].get('skipped', 0)}, "
         f"阶段指标失败 {result['stage']['failed']}, "
         f"无日数据 {result['stage']['no_daily_data']}, "
         f"主题快照 {result['theme']['daily']['synced']}/{result['theme']['daily']['total']}, "

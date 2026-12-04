@@ -156,7 +156,7 @@ def sync_latest_snapshot(
     result["elapsed_min"] = round((time.time() - t0) / 60, 1)
     logger.info(
         f"最新快照完成: 日数据 {daily_result['synced']}/{daily_result['total']} "
-        f"(失败 {daily_result['failed']}), "
+        f"(无数据 {daily_result.get('no_data', 0)}, 失败 {daily_result['failed']}), "
         f"热度回填 {heat_backfill_result['synced']}/{heat_backfill_result['total']} "
         f"(失败 {heat_backfill_result['failed']}, "
         f"热度有值 {heat_backfill_result['heat_points']} 条), "

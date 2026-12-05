@@ -41,6 +41,8 @@ class SpaHandler(SimpleHTTPRequestHandler):
         resolved = getattr(self, "_resolved_path", self.path)
         if resolved.endswith(".html"):
             self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            # 显式声明 inline，避免默认域名访问 HTML 时被强制下载
+            self.send_header("Content-Disposition", "inline")
         else:
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")
         super().end_headers()

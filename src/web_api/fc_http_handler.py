@@ -523,6 +523,18 @@ def _handle_fund_detail(fund_code: str):
     return detail
 
 
+def _handle_take_profit_points(portfolio_name: str):
+    """组合内各基金的止盈点（基金级配置 > 组合级配置 > 波动率计算）。"""
+    from src.service.止盈点.take_profit_point_service import get_take_profit_points
+
+    user = ensure_user_fresh(DEFAULT_USER, 600)
+    return get_take_profit_points(
+        portfolio_name,
+        user=user,
+        index_snapshot_getter=_get_latest_index_snapshot,
+    )
+
+
 def handler(event, _context):
     scheduler = get_scheduler()
     parsed_event, path, method = _parse_event(event)
@@ -816,6 +828,15 @@ def handler(event, _context):
 
         if path == "/api/portfolios" and method == "GET":
             return _json_response(200, _handle_portfolios())
+
+        if path == "/api/take-profit-points" and method == "GET":
+            query_params = _extract_query_params(parsed_event)
+            portfolio_name = urllib.parse.unquote(str(query_params.get("portfolio") or "").strip())
+            if not portfolio_name:
+                portfolio_name = _handle_portfolios().get("selected_portfolio_name") or ""
+            if not portfolio_name:
+                raise ValueError("缺少组合名称")
+            return _json_response(200, _handle_take_profit_points(portfolio_name))
 
         if path.startswith("/api/portfolio/") and method == "GET":
             raw_name = path[len("/api/portfolio/") :]

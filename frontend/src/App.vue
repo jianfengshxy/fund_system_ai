@@ -44,6 +44,30 @@ interface Portfolio {
   asset_value: number
 }
 
+interface TakeProfitItem {
+  fund_code: string
+  fund_name: string
+  fund_type: string
+  asset_value: number
+  hold_profit_rate: number
+  constant_profit_rate: number
+  estimated_profit_rate: number
+  estimated_change: number
+  estimate_label?: string
+  volatility: number
+  stop_rate: number
+  stop_rate_source: string
+  strategy: string
+  task_name?: string | null
+  primary_theme_code?: string | null
+  primary_theme_name?: string | null
+  tracked_index_code?: string | null
+  tracked_index_name?: string | null
+  latest_heat_score?: number | null
+  reached: boolean
+  gap: number
+}
+
 interface ScheduledTask {
   task_id: number
   task_name: string
@@ -108,6 +132,8 @@ const sortOptions = [
   { label: '持有收益', value: 'hold_profit' },
   { label: '收益率', value: 'constant_profit_rate' },
   { label: '今日涨跌', value: 'estimated_change' },
+  { label: '止盈点', value: 'tp_stop_rate' },
+  { label: '距止盈', value: 'tp_gap' },
   { label: '资金热度', value: 'latest_heat_score' },
   { label: '基金名称', value: 'fund_name' }
 ]
@@ -117,6 +143,7 @@ const totalProfitValue = ref(0)
 const estimatedChangeRatio = ref(0)
 const constantProfit = ref(0)
 const profitValue = ref(0)
+
 const portfolioLoading = ref(false)
 const detailDialogVisible = ref(false)
 const selectedFundDetail = ref<Record<string, any> | null>(null)
@@ -306,8 +333,12 @@ const fundFieldOrder = [
 ]
 
 const estProfitValue = computed(() => (estimatedChangeRatio.value * totalAssets.value) / 100)
-const currentViewLabel = computed(() =>
-  activeView.value === 'portfolio' ? '组合看板' : '定时任务管理'
+const currentViewLabel = computed(
+  () =>
+    ({
+      portfolio: '组合看板',
+      'scheduled-tasks': '定时任务管理'
+    })[activeView.value]
 )
 
 const cronFieldTokenPattern = /^[A-Za-z0-9_*?,/\-L]+$/
@@ -460,10 +491,18 @@ const calcPortfolioChangeRatio = (details: AssetDetail[]) => {
   }, 0)
 }
 
-const hasIndexHeatInfo = (row: AssetDetail) =>
+interface ThemeHeatInfo {
+  primary_theme_code?: string | null
+  primary_theme_name?: string | null
+  tracked_index_code?: string | null
+  tracked_index_name?: string | null
+  latest_heat_score?: number | null
+}
+
+const hasIndexHeatInfo = (row: ThemeHeatInfo) =>
   Boolean(row.tracked_index_name && row.latest_heat_score !== null && row.latest_heat_score !== undefined)
 
-const hasPrimaryThemeInfo = (row: AssetDetail) => Boolean(row.primary_theme_name || row.primary_theme_code)
+const hasPrimaryThemeInfo = (row: ThemeHeatInfo) => Boolean(row.primary_theme_name || row.primary_theme_code)
 
 const formatHeatScore = (value: number | null | undefined) => Number(value || 0).toFixed(2)
 
@@ -509,6 +548,23 @@ const fetchPortfolios = async () => {
   }
 }
 
+const mergeTakeProfitInfo = (details: AssetDetail[], items: TakeProfitItem[]): AssetDetail[] => {
+  if (!items.length) return details
+  const map = new Map(items.map((item) => [item.fund_code, item]))
+  return details.map((detail) => {
+    const tp = map.get(detail.fund_code)
+    if (!tp) return detail
+    return {
+      ...detail,
+      tp_stop_rate: tp.stop_rate,
+      tp_stop_rate_source: tp.stop_rate_source,
+      tp_strategy: tp.strategy,
+      tp_reached: tp.reached,
+      tp_gap: tp.gap
+    }
+  })
+}
+
 const loadPortfolio = async (name: string) => {
   if (!name) return
   selectedPortfolioName.value = name
@@ -522,9 +578,21 @@ const loadPortfolio = async (name: string) => {
   portfolioDetails.value = []
 
   try {
-    const data = useMockPortfolio
-      ? getMockPortfolioResponse(name)
-      : (await axios.get(`/api/portfolio/${encodeURIComponent(name)}`)).data
+    const [data, takeProfitItems] = await Promise.all([
+      useMockPortfolio
+        ? Promise.resolve(getMockPortfolioResponse(name))
+        : axios.get(`/api/portfolio/${encodeURIComponent(name)}`).then((res) => res.data),
+      useMockPortfolio
+        ? Promise.resolve([] as TakeProfitItem[])
+        : axios
+            .get('/api/take-profit-points', { params: { portfolio: name } })
+            .then((res) => (res.data?.items || []) as TakeProfitItem[])
+            .catch((error) => {
+              // 止盈信息获取失败不影响组合详情展示
+              console.warn('Fetch take profit points error:', error)
+              return [] as TakeProfitItem[]
+            })
+    ])
 
     const rawDetails = Array.isArray(data?.portfolio_details) ? data.portfolio_details : []
     const adaptedDetails = rawDetails.map((detail: any) => ({
@@ -534,7 +602,7 @@ const loadPortfolio = async (name: string) => {
         typeof detail?.constant_profit_rate === 'number' ? detail.constant_profit_rate : detail.hold_profit_rate
     }))
 
-    portfolioDetails.value = adaptedDetails
+    portfolioDetails.value = mergeTakeProfitInfo(adaptedDetails, takeProfitItems)
     totalAssets.value = data.total_assets || 0
     totalProfit.value = adaptedDetails.reduce(
       (acc: number, current: any) => acc + (typeof current?.hold_profit === 'number' ? current.hold_profit : 0),
@@ -564,6 +632,13 @@ const handlePortfolioChange = async (name: string) => {
   if (!name) return
   selectedPortfolioName.value = name
   await refreshPortfolio()
+}
+
+const stopSourceTagType = (source: string) => {
+  if (source === '基金级配置') return 'danger'
+  if (source === '组合级配置') return 'warning'
+  if (source === '固定阈值') return 'info'
+  return 'success'
 }
 
 const fetchTasks = async () => {
@@ -1167,6 +1242,32 @@ onMounted(async () => {
                     </span>
                   </template>
                 </el-table-column>
+                <el-table-column label="止盈点" align="right" width="145">
+                  <template #default="{ row }">
+                    <template v-if="row.tp_stop_rate !== undefined && row.tp_stop_rate !== null">
+                      <div class="font-bold text-[#fa8c16]">{{ formatNumber(row.tp_stop_rate) }}%</div>
+                      <el-tag :type="stopSourceTagType(row.tp_stop_rate_source)" size="small" class="mt-1">
+                        {{ row.tp_stop_rate_source }}
+                      </el-tag>
+                    </template>
+                    <span v-else class="text-gray-400">-</span>
+                  </template>
+                </el-table-column>
+                <el-table-column label="距止盈" align="center" width="115">
+                  <template #default="{ row }">
+                    <template v-if="row.tp_stop_rate !== undefined && row.tp_stop_rate !== null">
+                      <el-tag v-if="row.tp_reached" type="danger" size="small">已触发</el-tag>
+                      <span
+                        v-else-if="row.tp_gap !== undefined && row.tp_gap !== null"
+                        class="text-xs text-gray-500"
+                      >
+                        还需涨 {{ formatNumber(row.tp_gap) }}%
+                      </span>
+                      <span v-else class="text-xs text-gray-400">-</span>
+                    </template>
+                    <span v-else class="text-gray-400">-</span>
+                  </template>
+                </el-table-column>
               </el-table>
             </div>
 
@@ -1212,6 +1313,28 @@ onMounted(async () => {
                       {{ getPrefix(displayChange(row)) }}{{ Number(displayChange(row)).toFixed(2) }}%
                     </div>
                   </div>
+                  <div>
+                    <div class="text-gray-400">止盈点</div>
+                    <template v-if="row.tp_stop_rate !== undefined && row.tp_stop_rate !== null">
+                      <div class="font-bold text-[#fa8c16]">{{ formatNumber(row.tp_stop_rate) }}%</div>
+                      <div class="text-xs" :class="row.tp_reached ? 'text-red-500' : 'text-gray-500'">
+                        <template v-if="row.tp_reached">已触发</template>
+                        <template v-else-if="row.tp_gap !== undefined && row.tp_gap !== null">
+                          还需涨 {{ formatNumber(row.tp_gap) }}%
+                        </template>
+                        <template v-else>-</template>
+                      </div>
+                    </template>
+                    <div v-else class="text-gray-400">-</div>
+                  </div>
+                </div>
+                <div
+                  v-if="row.tp_stop_rate !== undefined && row.tp_stop_rate !== null"
+                  class="mt-2 flex items-center gap-2"
+                >
+                  <el-tag :type="stopSourceTagType(row.tp_stop_rate_source)" size="small">
+                    {{ row.tp_stop_rate_source }}
+                  </el-tag>
                 </div>
               </el-card>
             </div>

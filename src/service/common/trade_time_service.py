@@ -10,7 +10,7 @@ def is_trading_time(user: Optional[object] = None) -> bool:
     """
     判断当前是否处于交易时间。
 
-    - 直接调用 src/API/工具/utils.py 中的 get_fund_system_time_trade
+    - 直接调用 src/api/工具/utils.py 中的 get_fund_system_time_trade
     - 返回其中 Data['IsTrade'] 的布尔值（失败或缺失字段时返回 False）
 
     Args:

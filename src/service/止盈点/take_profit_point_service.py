@@ -18,7 +18,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.API.auth.login import ensure_user_fresh
+from src.api.auth.login import ensure_user_fresh
 from src.common.constant import DEFAULT_USER
 from src.common.logger import get_logger
 from src.db.database_connection import DatabaseConnection

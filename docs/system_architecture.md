@@ -18,7 +18,7 @@
 
 ### 2.1 API 层
 
-目录：`src/API`
+目录：`src/api`
 
 职责：
 
@@ -35,11 +35,11 @@
 
 典型模块：
 
-- `src/API/交易管理`
-- `src/API/基金信息`
-- `src/API/定投计划管理`
-- `src/API/资产管理`
-- `src/API/组合管理`
+- `src/api/交易管理`
+- `src/api/基金信息`
+- `src/api/定投计划管理`
+- `src/api/资产管理`
+- `src/api/组合管理`
 
 ### 2.2 Service 层
 

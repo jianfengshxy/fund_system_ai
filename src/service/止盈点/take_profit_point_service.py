@@ -18,14 +18,14 @@ import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.API.登录接口.login import ensure_user_fresh
+from src.API.auth.login import ensure_user_fresh
 from src.common.constant import DEFAULT_USER
 from src.common.logger import get_logger
 from src.db.database_connection import DatabaseConnection
-from src.service.公共服务.estimated_profit_service import calc_estimated_profit_rate
-from src.service.公共服务.fund_theme_group_service import get_primary_theme
-from src.service.基金信息.基金信息 import get_all_fund_info
-from src.service.资产管理.get_fund_asset_detail import get_sub_account_asset_by_name
+from src.service.common.estimated_profit_service import calc_estimated_profit_rate
+from src.service.common.fund_theme_group_service import get_primary_theme
+from src.service.fund.fund_info import get_all_fund_info
+from src.service.asset.get_fund_asset_detail import get_sub_account_asset_by_name
 
 logger = get_logger(__name__)
 

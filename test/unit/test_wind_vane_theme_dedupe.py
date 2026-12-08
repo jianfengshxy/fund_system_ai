@@ -208,3 +208,64 @@ def test_index_candidates_same_theme_prefer_higher_heat_on_init(monkeypatch):
 
     assert result is True
     assert commit_calls == [("sub-001", "HIGH", 2000.0)]
+
+
+def test_index_candidate_uses_highest_corr_theme_family_for_dedup(monkeypatch):
+    holdings = [SimpleNamespace(fund_code="HOLD_IDX", asset_value=3000.0)]
+    candidates = [SimpleNamespace(fund_code="CAND_IDX", fund_name="通信设备指数", fund_type="000", product_rank=1)]
+    fund_info_map = {
+        "HOLD_IDX": _build_fund_info(
+            fund_name="已持有电子指数",
+            fund_type="000",
+            index_code="IDX_OLD",
+            theme_infos=[
+                _build_theme(sec_code="BK000053", sec_name="电子", isshow=True),
+                _build_theme(sec_code="BK000054", sec_name="半导体", isshow=True),
+            ],
+            relate_themes=[
+                _build_theme(sec_code="BK000053", sec_name="电子", corr_1y=82.0),
+                _build_theme(sec_code="BK000728", sec_name="通信设备", corr_1y=55.0),
+            ],
+        ),
+        "CAND_IDX": _build_fund_info(
+            fund_name="通信设备指数",
+            fund_type="000",
+            index_code="IDX_NEW",
+            theme_infos=[
+                _build_theme(sec_code="BK000053", sec_name="电子", isshow=True),
+                _build_theme(sec_code="BK000728", sec_name="通信设备", isshow=True),
+            ],
+            relate_themes=[
+                _build_theme(sec_code="BK000053", sec_name="电子", corr_1y=66.0),
+                _build_theme(sec_code="BK000728", sec_name="通信设备", corr_1y=91.0),
+            ],
+        ),
+    }
+
+    service_module, user, commit_calls = _setup_module(
+        monkeypatch,
+        holdings=holdings,
+        candidates=candidates,
+        fund_info_map=fund_info_map,
+    )
+
+    monkeypatch.setattr(
+        service_module,
+        "get_all_bk_theme_name_map_from_db",
+        lambda: {
+            "BK000053": "电子",
+            "BK000054": "半导体",
+            "BK000728": "通信设备",
+        },
+    )
+
+    result = service_module.add_new_funds(
+        user=user,
+        sub_account_name="风向标主题去重",
+        total_budget=100000.0,
+        amount=2000.0,
+        fund_num=1,
+    )
+
+    assert result is True
+    assert commit_calls == [("sub-001", "CAND_IDX", 2000.0)]

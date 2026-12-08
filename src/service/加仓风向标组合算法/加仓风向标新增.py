@@ -42,9 +42,32 @@ from src.service.大数据.主题组去重 import (
 logger = get_logger(__name__)
 
 
-def _get_theme_family_entries_from_fund_info(fund_info, theme_name_map: Dict[str, str], theme_family_map: Dict[str, str]) -> List[Dict[str, object]]:
-    theme_codes: List[str] = []
+def _safe_float(value, default: float = 0.0) -> float:
+    try:
+        if value in (None, ""):
+            return default
+        return float(value)
+    except Exception:
+        return default
 
+
+def _get_dedup_theme_codes_from_fund_info(fund_info) -> List[str]:
+    if not fund_info:
+        return []
+
+    fund_type = str(getattr(fund_info, "fund_type", "") or "").strip()
+    if fund_type == "000":
+        relate_themes = sorted(
+            getattr(fund_info, "relate_themes", None) or [],
+            key=lambda item: _safe_float(getattr(item, "corr_1y", None), 0.0),
+            reverse=True,
+        )
+        for theme in relate_themes:
+            sec_code = str(getattr(theme, "sec_code", "") or "").strip()
+            if sec_code.upper().startswith("BK"):
+                return [sec_code]
+
+    theme_codes: List[str] = []
     for theme in getattr(fund_info, "theme_infos", None) or []:
         sec_code = str(getattr(theme, "sec_code", "") or "").strip()
         if sec_code.upper().startswith("BK") and sec_code not in theme_codes:
@@ -62,6 +85,11 @@ def _get_theme_family_entries_from_fund_info(fund_info, theme_name_map: Dict[str
             if sec_code.upper().startswith("BK"):
                 theme_codes.append(sec_code)
 
+    return theme_codes
+
+
+def _get_theme_family_entries_from_fund_info(fund_info, theme_name_map: Dict[str, str], theme_family_map: Dict[str, str]) -> List[Dict[str, object]]:
+    theme_codes = _get_dedup_theme_codes_from_fund_info(fund_info)
     family_to_theme_codes = build_theme_codes_by_family(theme_codes, theme_name_map, theme_family_map)
     result: List[Dict[str, object]] = []
     for family_name, family_theme_codes in family_to_theme_codes.items():

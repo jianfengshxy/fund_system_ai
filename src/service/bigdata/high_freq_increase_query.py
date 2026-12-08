@@ -1,7 +1,5 @@
 import os
 import sys
-import re
-import math
 from typing import List, Dict, Optional, Set, Tuple
 
 root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -12,101 +10,58 @@ from src.db.database_connection import DatabaseConnection
 from src.common.logger import get_logger
 from src.service.fund.fund_info import get_all_fund_info
 from src.common.constant import DEFAULT_USER
+from src.service.bigdata.主题组去重 import (
+    build_family_entries_for_index,
+    build_theme_family_map,
+    format_theme_family_entries,
+    get_all_bk_theme_name_map_from_db,
+)
 logger = get_logger(__name__)
 
 TARGET_TYPES = ["宽基", "行业", "主题", "海外"]
 
 
-def _get_all_index_names_for_grouping(db: DatabaseConnection) -> List[Dict]:
-    rows = db.execute_query(
-        f"SELECT index_code, index_name FROM market_index_static "
-        f"WHERE type_name IN ({','.join(['%s'] * len(TARGET_TYPES))})",
-        TARGET_TYPES,
-    )
-    return rows or []
-
-
-def _build_similar_index_groups(all_index_names: List[Dict]) -> Dict[str, str]:
-    if not all_index_names:
-        return {}
-
-    char_sets: Dict[str, Set[str]] = {}
-    char_count: Dict[str, int] = {}
-    for r in all_index_names:
-        code = r.get("index_code")
-        name = r.get("index_name")
-        if not code or not name:
-            continue
-        chars = set("".join(re.findall(r"[\u4e00-\u9fff]+", str(name))))
-        char_sets[str(code)] = chars
-        for c in chars:
-            char_count[c] = char_count.get(c, 0) + 1
-
-    total = len(char_sets)
-    if total == 0:
-        return {}
-    idf = {c: math.log(total / cnt) for c, cnt in char_count.items()}
-
-    def _specificity(code: str) -> float:
-        return sum(idf.get(c, 0.0) for c in char_sets.get(code, set()))
-
-    order = sorted(char_sets.keys(), key=lambda code: (-_specificity(code), code))
-    seeds: List[Tuple[str, Set[str]]] = []
-    groups: Dict[str, List[str]] = {}
-    for code in order:
-        chars = char_sets.get(code, set())
-        best_seed, best_score = None, 0.0
-        for seed_code, seed_chars in seeds:
-            shared = chars & seed_chars
-            if len(shared) < 2:
-                continue
-            score = sum(idf.get(c, 0.0) for c in shared)
-            if score > best_score:
-                best_seed, best_score = seed_code, score
-        if best_seed is not None:
-            groups[best_seed].append(code)
-        else:
-            seeds.append((code, chars))
-            groups[code] = [code]
-
-    code_to_gid: Dict[str, str] = {}
-    for seed, members in groups.items():
-        for code in members:
-            code_to_gid[code] = seed
-    return code_to_gid
-
-
-def _dedup_funds_by_similar_index(funds: List[Dict], all_index_names: List[Dict]) -> List[Dict]:
+def _dedup_funds_by_theme_family(
+    funds: List[Dict],
+    theme_name_map: Dict[str, str],
+    theme_family_map: Dict[str, str],
+) -> List[Dict]:
     if not funds:
         return []
 
-    code_to_gid = _build_similar_index_groups(all_index_names)
-    grouped: Dict[str, List[Dict]] = {}
-    for f in funds:
-        idx_code = str(f.get("index_code") or "")
-        gid = code_to_gid.get(idx_code, idx_code) if idx_code else f"fund:{f.get('fund_code')}"
-        grouped.setdefault(gid, []).append(f)
-
+    sorted_funds = sorted(
+        funds,
+        key=lambda row: (
+            int(row.get("cnt") or 0),
+            str(row.get("fund_code") or ""),
+        ),
+        reverse=True,
+    )
+    occupied_family_keys: Dict[str, Dict] = {}
     result: List[Dict] = []
-    for gid, group in grouped.items():
-        best = max(
-            group,
-            key=lambda x: (
-                int(x.get("cnt") or 0),
-                str(x.get("fund_code") or ""),
-            ),
-        )
-        if len(group) > 1:
-            removed = [
-                f"{x.get('fund_code')} {x.get('fund_name')} (cnt={x.get('cnt')})"
-                for x in group if x is not best
-            ]
-            logger.info(
-                f"[去重] 同类指数: 保留 {best.get('fund_code')} {best.get('fund_name')} "
-                f"(index={best.get('index_code')} {best.get('index_name')}, cnt={best.get('cnt')}), "
-                f"跳过 {'; '.join(removed)}"
+    for fund in sorted_funds:
+        family_entries = build_family_entries_for_index(fund, theme_name_map, theme_family_map)
+        family_keys = [f"theme_family:{entry['theme_family']}" for entry in family_entries]
+        conflicted_keys = [family_key for family_key in family_keys if family_key in occupied_family_keys]
+        if conflicted_keys:
+            removed = "; ".join(
+                f"{occupied_family_keys[group_key].get('fund_code')} {occupied_family_keys[group_key].get('fund_name')}"
+                f"(index={occupied_family_keys[group_key].get('index_code')} {occupied_family_keys[group_key].get('index_name')}, cnt={occupied_family_keys[group_key].get('cnt')})"
+                for group_key in conflicted_keys
             )
-        result.append(best)
+            logger.info(
+                f"[主题组去重] 跳过 {fund.get('fund_code')} {fund.get('fund_name')} "
+                f"(index={fund.get('index_code')} {fund.get('index_name')}, cnt={fund.get('cnt')}, "
+                f"groups={format_theme_family_entries(family_entries)})，"
+                f"与已保留候选主题组重叠: {removed}"
+            )
+            continue
+        for family_key in family_keys:
+            occupied_family_keys[family_key] = fund
+        result.append({
+            **fund,
+            "theme_families": family_entries,
+        })
 
     result.sort(key=lambda x: int(x.get("cnt") or 0), reverse=True)
     return result
@@ -197,24 +152,33 @@ def query_frequent_index_funds(
     logger.info(f"After rank_100day filter [20,80], remaining funds: {len(filtered_results)}")
 
     index_codes = [str(r.get("index_code")) for r in filtered_results if r.get("index_code")]
-    index_name_map: Dict[str, str] = {}
+    index_name_map: Dict[str, Dict[str, str]] = {}
     if index_codes:
         placeholders = ",".join(["%s"] * len(index_codes))
         rows = db.execute_query(
-            f"SELECT index_code, index_name FROM market_index_static WHERE index_code IN ({placeholders})",
+            f"SELECT index_code, index_name, sec_code, sec_name FROM market_index_static WHERE index_code IN ({placeholders})",
             tuple(index_codes),
         )
         for r in rows or []:
-            if r.get("index_code") and r.get("index_name"):
-                index_name_map[str(r["index_code"])] = str(r["index_name"])
+            index_code = str(r.get("index_code") or "")
+            if index_code:
+                index_name_map[index_code] = {
+                    "index_name": str(r.get("index_name") or ""),
+                    "sec_code": str(r.get("sec_code") or ""),
+                    "sec_name": str(r.get("sec_name") or ""),
+                }
     for r in filtered_results:
         idx_code = r.get("index_code")
         if idx_code:
-            r["index_name"] = index_name_map.get(str(idx_code), "")
+            meta = index_name_map.get(str(idx_code), {})
+            r["index_name"] = meta.get("index_name", "")
+            r["sec_code"] = meta.get("sec_code", "")
+            r["sec_name"] = meta.get("sec_name", "")
 
-    all_index_names = _get_all_index_names_for_grouping(db)
-    deduped = _dedup_funds_by_similar_index(filtered_results, all_index_names)
-    logger.info(f"After similar-index dedup, remaining funds: {len(deduped)}")
+    theme_name_map = get_all_bk_theme_name_map_from_db(db)
+    theme_family_map = build_theme_family_map(theme_name_map)
+    deduped = _dedup_funds_by_theme_family(filtered_results, theme_name_map, theme_family_map)
+    logger.info(f"After theme-family dedup, remaining funds: {len(deduped)}")
     return deduped
 
 if __name__ == "__main__":

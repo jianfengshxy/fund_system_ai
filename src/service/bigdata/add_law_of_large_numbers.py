@@ -1,7 +1,5 @@
 import os
 import sys
-import re
-import math
 from typing import List, Dict, Optional, Set, Tuple
 
 # Add root dir to sys.path
@@ -16,136 +14,78 @@ from src.db.database_connection import DatabaseConnection
 from src.service.common.redeem_fee_filter_service import filter_indices_by_tracking_fund_fee
 from src.service.common.fund_sale_status_filter_service import filter_indices_by_tracking_fund_status
 from src.service.asset.get_fund_asset_detail import get_sub_account_asset_by_name
+from src.service.bigdata.主题组去重 import (
+    build_family_entries_for_index,
+    build_theme_family_map,
+    format_theme_family_entries,
+    get_all_bk_theme_name_map_from_db,
+)
 
 logger = get_logger(__name__)
 
 # 目标指数类型
 TARGET_TYPES = ["宽基", "行业", "主题", "海外"]
-
-
-def _get_all_index_names_for_grouping() -> List[Dict]:
-    """
-    获取市场全部指数的名称，用于构建相似度分组。
-    轻量查询，仅返回 index_code, index_name。
-    """
-    db = DatabaseConnection()
-    rows = db.execute_query(
-        f"SELECT index_code, index_name FROM market_index_static "
-        f"WHERE type_name IN ({','.join(['%s'] * len(TARGET_TYPES))})",
-        TARGET_TYPES,
-    )
-    return rows
-
-
-def _dedup_similar_indices(
+def _dedup_indices_by_theme_family(
     indices: List[Dict],
-    all_index_names: List[Dict],
+    theme_name_map: Dict[str, str],
+    theme_family_map: Dict[str, str],
     existing_funds: Optional[Set[str]] = None,
 ) -> List[Dict]:
     """
-    同类指数去重：基于全量指数名称构建相似度分组。
+    基于 BK 主题组做指数去重。
 
     选取规则：
       1. 若组内存在当前组合已持有的跟踪基金，优先保留已持有基金；
       2. 若组内没有已持有基金，再保留 3M 收益率最高的一个。
-
-    **为什么用全量而非仅过滤结果？**
-    同类关系是全局的（如"有色金属"与"国证有色"是同类），
-    如果仅对当前过滤出的子集做去重，当下一批指数不同时，同类关系仍应一致。
-
-    匹配规则：两个指数名称含 >=2 个相同中文汉字，即视为同类。
-    例："有色金属" {有,色,金,属} vs "国证有色" {国,证,有,色} → 共享"有""色" → 同类
-
-    **与旧版贪心算法的区别（修复跨家族漏去重）**：
-    旧版按数据库返回顺序"先到先得"，指数一旦被某组吸收即无法再归属其他组，
-    导致"中证有色"因共享{中,证}被中证家族抢先吸收，与同主题的"有色金属"(共享{有,色})失之交臂。
-    新版：
-      1. 按"主题特异性"(自身字符 IDF 加权和)降序处理，越具体的主题越先成组；
-      2. 每个指数加入与其共享汉字 IDF 加权分最高的组（最佳匹配归属）。
-    结果确定、与数据库返回顺序无关，桥接类指数(如"中证有色")会归入真正的主题组。
     """
     if not indices:
         return []
 
-    # 1. 提取全量指数名称的汉字集合，并计算各汉字 IDF（出现越少越具主题区分度）
-    char_sets: Dict[str, Set[str]] = {}
-    char_count: Dict[str, int] = {}
-    for r in all_index_names:
-        chars = set(''.join(re.findall(r'[\u4e00-\u9fff]+', r['index_name'])))
-        char_sets[r['index_code']] = chars
-        for c in chars:
-            char_count[c] = char_count.get(c, 0) + 1
-    total = len(all_index_names)
-    idf = {c: math.log(total / cnt) for c, cnt in char_count.items()}
-
-    # 2. 按主题特异性降序（同分按 code 升序保证确定性），贪心构建分组
-    def _specificity(code: str) -> float:
-        return sum(idf[c] for c in char_sets[code])
-
-    order = sorted(all_index_names, key=lambda r: (-_specificity(r['index_code']), r['index_code']))
-    seeds: List[Tuple[str, Set[str]]] = []
-    groups: Dict[str, List[str]] = {}
-    for r in order:
-        code = r['index_code']
-        chars = char_sets[code]
-        best_seed, best_score = None, 0.0
-        for seed_code, seed_chars in seeds:
-            shared = chars & seed_chars
-            if len(shared) < 2:
-                continue
-            score = sum(idf[c] for c in shared)
-            if score > best_score:
-                best_seed, best_score = seed_code, score
-        if best_seed is not None:
-            groups[best_seed].append(code)
-        else:
-            seeds.append((code, chars))
-            groups[code] = [code]
-
-    # 3. 建立 code -> 组标识 映射（组标识用种子 code）
-    code_to_gid: Dict[str, str] = {}
-    for seed, members in groups.items():
-        for code in members:
-            code_to_gid[code] = seed
-
-    # 4. 将过滤出的指数按分组归类
-    from collections import OrderedDict
-    qualified_groups: Dict[str, List[Dict]] = OrderedDict()
-    for idx in indices:
-        code = idx['index_code']
-        g = code_to_gid.get(code, code)  # 无同类时以自身code为组标识
-        qualified_groups.setdefault(g, []).append(idx)
-
     existing_funds = existing_funds or set()
+    sorted_indices = sorted(
+        indices,
+        key=lambda row: (
+            str(row.get("track_fund_code") or "") in existing_funds,
+            float(row.get("avg_return_q") or 0.0),
+            str(row.get("index_code") or ""),
+        ),
+        reverse=True,
+    )
 
-    # 5. 每组优先保留已持有基金，否则取 3M 收益率最高的
+    occupied_family_keys: Dict[str, Dict] = {}
     result = []
-    for g, group in qualified_groups.items():
-        held_group = [
-            x for x in group
-            if str(x.get('track_fund_code') or '') in existing_funds
-        ]
-        if held_group:
-            best = max(held_group, key=lambda x: float(x['avg_return_q']))
-            dedup_reason = "优先保留已持有基金"
-        else:
-            best = max(group, key=lambda x: float(x['avg_return_q']))
-            dedup_reason = "按3M收益率最高保留"
-        if len(group) > 1:
-            removed = [
-                f"{x['index_code']} {x['index_name']} -> {x.get('track_fund_code')} "
-                f"{x.get('track_fund_name', 'Unknown')} (3M={x['avg_return_q']:.2f}%)"
-                for x in group if x != best
-            ]
-            logger.info(
-                f"[去重] 同类指数: 保留 {best['index_code']} {best['index_name']} "
-                f"-> {best.get('track_fund_code')} {best.get('track_fund_name', 'Unknown')} "
-                f"(3M={best['avg_return_q']:.2f}%, {dedup_reason}), "
-                f"跳过 {'; '.join(removed)}"
+    for idx in sorted_indices:
+        family_entries = build_family_entries_for_index(idx, theme_name_map, theme_family_map)
+        family_keys = [f"theme_family:{entry['theme_family']}" for entry in family_entries]
+        conflicted_keys = [family_key for family_key in family_keys if family_key in occupied_family_keys]
+        if conflicted_keys:
+            conflict_desc = "; ".join(
+                f"{occupied_family_keys[group_key]['index_code']} {occupied_family_keys[group_key]['index_name']}"
+                f" -> {occupied_family_keys[group_key].get('track_fund_code')} {occupied_family_keys[group_key].get('track_fund_name', 'Unknown')}"
+                for group_key in conflicted_keys
             )
-        result.append(best)
+            logger.info(
+                f"[主题组去重] 跳过 {idx['index_code']} {idx['index_name']} "
+                f"-> {idx.get('track_fund_code')} {idx.get('track_fund_name', 'Unknown')} "
+                f"(3M={float(idx.get('avg_return_q') or 0.0):.2f}%, "
+                f"groups={format_theme_family_entries(family_entries)})，"
+                f"与已保留候选主题组重叠: {conflict_desc}"
+            )
+            continue
+        for family_key in family_keys:
+            occupied_family_keys[family_key] = idx
+        result.append({
+            **idx,
+            "theme_families": family_entries,
+        })
 
-    result.sort(key=lambda x: float(x['avg_return_q']), reverse=True)
+    result.sort(
+        key=lambda row: (
+            float(row.get("avg_return_q") or 0.0),
+            str(row.get("index_code") or ""),
+        ),
+        reverse=True,
+    )
     return result
 
 
@@ -169,6 +109,7 @@ def get_qualified_indices() -> List[Dict]:
     sql = """
         SELECT
             s.index_code, s.index_name, s.track_fund_code, s.track_fund_name,
+            s.sec_code, s.sec_name,
             d.avg_return_q, d.avg_return_hy, d.profit_rate_y
         FROM market_index_static s
         INNER JOIN (
@@ -357,17 +298,19 @@ def add_qualified_funds_to_lln_group(user, group_name: str = "大数定律") -> 
         logger.info("基金状态过滤后没有满足大数定律条件的指数。")
         return {'total_qualified': 0, 'added': 0, 'skipped': 0, 'no_track_fund': 0}
 
-    # 1c. 同类指数去重（基于全量指数构建分组，不依赖过滤子集）
-    all_index_names = _get_all_index_names_for_grouping()
+    # 1c. 基于 BK 主题组去重，同一主题组只保留 1 只代表基金
+    theme_name_map = get_all_bk_theme_name_map_from_db(DatabaseConnection())
+    theme_family_map = build_theme_family_map(theme_name_map)
     before_dedup = len(qualified_indices)
-    qualified_indices = _dedup_similar_indices(
+    qualified_indices = _dedup_indices_by_theme_family(
         qualified_indices,
-        all_index_names,
+        theme_name_map,
+        theme_family_map,
         existing_funds=held_funds,
     )
     dedup_removed = before_dedup - len(qualified_indices)
     if dedup_removed > 0:
-        logger.info(f"同类指数去重: 减少 {dedup_removed} 个，保留 {len(qualified_indices)} 个")
+        logger.info(f"主题组去重: 减少 {dedup_removed} 个，保留 {len(qualified_indices)} 个")
 
     logger.info(f"目标组合: {group_name} (ID: {group_id})")
     logger.info(f"组合当前基金数: {len(existing_funds)}")
@@ -390,7 +333,8 @@ def add_qualified_funds_to_lln_group(user, group_name: str = "大数定律") -> 
         logger.info(
             f"[{index_code} {index_name}] 跟踪基金: {fund_code} {fund_name} "
             f"(3M收益={idx['avg_return_q']:.2f}%, 6M收益={idx['avg_return_hy']:.2f}%, "
-            f"1Y正收益概率={idx['profit_rate_y']}%)"
+            f"1Y正收益概率={idx['profit_rate_y']}%, "
+            f"groups={format_theme_family_entries(idx.get('theme_families') or [])})"
         )
 
         if fund_code in existing_funds:

@@ -85,6 +85,7 @@ def get_group_info(user, group_name: str) -> Tuple[int, Dict[str, str]]:
 def remove_unqualified_funds_from_group(user, group_name: str = "智投平台", dry_run: bool = False) -> Dict[str, int]:
     logger.info(f"开始清理 '{group_name}' 组合（移出不再满足条件的基金）...")
 
+    # 候选结果来自增加智投平台服务，内部已按主题组完成去重。
     qualified_candidates = _dedup_candidates_by_fund_code(get_qualified_fund_candidates_by_bk_theme(user))
     qualified_fund_codes = {
         str(candidate["fund_code"])

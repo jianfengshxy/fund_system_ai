@@ -128,3 +128,33 @@ def test_wind_add_theme_family_entries_merge_prefix_themes():
         "theme_codes": ["BK000106", "BK000107"],
         "theme_names": ["房地产开发", "房地产服务"],
     }]
+
+
+def test_wind_add_index_only_uses_highest_corr_theme_family_for_dedup():
+    theme_name_map = {
+        "BK000053": "电子",
+        "BK000054": "半导体",
+        "BK000728": "通信设备",
+    }
+    family_map = theme_helper.build_theme_family_map(theme_name_map)
+    fund_info = SimpleNamespace(
+        fund_type="000",
+        theme_infos=[
+            SimpleNamespace(sec_code="BK000053", sec_name="电子", isshow=True),
+            SimpleNamespace(sec_code="BK000728", sec_name="通信设备", isshow=True),
+        ],
+        relate_themes=[
+            SimpleNamespace(sec_code="BK000053", sec_name="电子", corr_1y=61.5),
+            SimpleNamespace(sec_code="BK000728", sec_name="通信设备", corr_1y=88.2),
+            SimpleNamespace(sec_code="BK000054", sec_name="半导体", corr_1y=73.1),
+        ],
+        index_code="931160",
+    )
+
+    entries = wind_add_module._get_theme_family_entries_from_fund_info(fund_info, theme_name_map, family_map)
+
+    assert entries == [{
+        "theme_family": "通信设备",
+        "theme_codes": ["BK000728"],
+        "theme_names": ["通信设备"],
+    }]

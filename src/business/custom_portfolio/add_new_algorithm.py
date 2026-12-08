@@ -99,7 +99,7 @@ def increase_funds(user: User, sub_account_name: str, fund_list: Optional[list] 
     held_group_keys = set()
     for asset in asset_details:
         info = _get_cached_fund_info(getattr(asset, "fund_code", None))
-        group_key, _ = get_theme_group_key_and_label(info)
+        group_key, _ = get_theme_group_key_and_label(info, prefer_related_theme_for_index=True)
         if group_key:
             held_group_keys.add(group_key)
     logger.info(f"组合 {sub_account_name} 当前持有基金数: {len(held_codes)}")
@@ -117,7 +117,7 @@ def increase_funds(user: User, sub_account_name: str, fund_list: Optional[list] 
         if not fund_info:
             continue
 
-        group_key, group_label = get_theme_group_key_and_label(fund_info)
+        group_key, group_label = get_theme_group_key_and_label(fund_info, prefer_related_theme_for_index=True)
         if not group_key or group_key in held_group_keys:
             continue
 
@@ -178,7 +178,7 @@ def increase_funds(user: User, sub_account_name: str, fund_list: Optional[list] 
                 continue
             fund_name = getattr(fund_info, 'fund_name', fund_code)
             logger.info(f"基金信息：{fund_name}({fund_code})，可申购：{getattr(fund_info, 'can_purchase', None)}")
-            group_key, group_label = get_theme_group_key_and_label(fund_info)
+            group_key, group_label = get_theme_group_key_and_label(fund_info, prefer_related_theme_for_index=True)
 
             # 若基金不在资产列表中，则直接购买（新增前加净值门槛）
             if fund_code not in held_codes:

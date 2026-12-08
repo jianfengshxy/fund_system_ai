@@ -16,6 +16,7 @@ from src.api.market_index.market_theme import get_all_market_themes
 from src.api.market_index.tracking_fund import get_tracking_funds
 from src.common.logger import get_logger
 from src.service.fund.fund_info import get_all_fund_info
+from src.service.common.fund_theme_group_service import get_index_add_primary_theme
 from src.service.market_index.market_index_service import MarketIndexService
 from src.service.bigdata.主题组去重 import build_theme_family_map as _shared_build_theme_family_map
 
@@ -148,14 +149,21 @@ def _resolve_candidate_themes(snapshot: Dict, fund_info) -> List[Dict[str, objec
 
 def _build_candidate_group_keys(candidate: Dict) -> List[str]:
     themes = candidate.get("themes") or []
-    qualified_theme_codes = [
-        str(theme.get("theme_code") or "").strip()
+    qualified_themes = [
+        theme
         for theme in themes
         if str(theme.get("theme_code") or "").strip()
         and _safe_float(theme.get("match_score"), 0.0) > THEME_DEDUP_MATCH_SCORE_MIN
     ]
-    if qualified_theme_codes:
-        return [f"theme:{theme_code}" for theme_code in qualified_theme_codes]
+    if qualified_themes:
+        best_theme = max(
+            qualified_themes,
+            key=lambda theme: (
+                _safe_float(theme.get("match_score"), 0.0),
+                str(theme.get("theme_code") or "").strip(),
+            ),
+        )
+        return [f"theme:{str(best_theme.get('theme_code') or '').strip()}"]
     return [f"index:{candidate['index_code']}"]
 
 
@@ -172,6 +180,57 @@ def _format_theme_desc(themes: List[Dict[str, object]]) -> str:
         else:
             parts.append(f"{theme_code}:{theme_name}@{match_score:.1f}")
     return ", ".join(parts) or "-"
+
+
+def _get_tracking_fund_theme_family_key(
+    candidate: Dict,
+    theme_name_map: Dict[str, str],
+    theme_family_map: Dict[str, str],
+) -> str:
+    fund_info = candidate.get("fund_info")
+    primary_theme = get_index_add_primary_theme(fund_info) if fund_info else None
+    if primary_theme:
+        theme_code = str(primary_theme[0] or "").strip()
+        theme_name = str(primary_theme[1] or "").strip()
+        if theme_code.upper().startswith("BK"):
+            family_name = theme_family_map.get(theme_code, theme_name_map.get(theme_code, theme_name or theme_code))
+            return f"theme_family:{family_name}"
+        if theme_name:
+            return f"theme_family:{theme_name}"
+
+    theme_family = str(candidate.get("theme_family") or "").strip()
+    if theme_family:
+        return f"theme_family:{theme_family}"
+
+    return f"index:{candidate['index_code']}"
+
+
+def _dedup_candidates_by_tracking_fund_theme_family(
+    candidates: List[Dict],
+    theme_name_map: Dict[str, str],
+    theme_family_map: Dict[str, str],
+) -> List[Dict]:
+    occupied_family_keys: Dict[str, Dict] = {}
+    result: List[Dict] = []
+
+    for candidate in candidates:
+        family_key = _get_tracking_fund_theme_family_key(candidate, theme_name_map, theme_family_map)
+        existing = occupied_family_keys.get(family_key)
+        if existing is not None:
+            logger.info(
+                f"[BK主题驱动二次去重] 跳过 {candidate['fund_code']} {candidate['fund_name']} "
+                f"(family_key={family_key}, index={candidate['index_code']} {candidate['index_name']}, "
+                f"themes={_format_candidate_theme_summary(candidate)})，"
+                f"已保留 {existing['fund_code']} {existing['fund_name']} "
+                f"(index={existing['index_code']} {existing['index_name']}, "
+                f"themes={_format_candidate_theme_summary(existing)})"
+            )
+            continue
+
+        occupied_family_keys[family_key] = candidate
+        result.append(candidate)
+
+    return result
 
 
 def _dedup_candidates_by_theme(mapped_candidates: List[Dict]) -> List[Dict]:
@@ -569,6 +628,7 @@ def get_qualified_fund_candidates_by_bk_theme(user) -> List[Dict]:
         ),
         reverse=True,
     )
+    result = _dedup_candidates_by_tracking_fund_theme_family(result, theme_name_map, theme_family_map)
 
     logger.info(
         f"[BK主题驱动] 自动归组后主题族数={len(set(theme_family_map.values()))}，"

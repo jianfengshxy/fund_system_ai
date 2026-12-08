@@ -17,6 +17,7 @@ from src.API.市场指数.获取追踪指数的基金 import get_tracking_funds
 from src.common.logger import get_logger
 from src.service.基金信息.基金信息 import get_all_fund_info
 from src.service.市场指数.market_index_service import MarketIndexService
+from src.service.大数据.主题组去重 import build_theme_family_map as _shared_build_theme_family_map
 
 logger = get_logger(__name__)
 
@@ -48,6 +49,10 @@ def _safe_optional_float(value) -> Optional[float]:
         return float(value)
     except Exception:
         return None
+
+
+def _build_theme_family_map(theme_name_map: Dict[str, str]) -> Dict[str, str]:
+    return _shared_build_theme_family_map(theme_name_map)
 
 
 def _is_class_c(value) -> bool:
@@ -462,14 +467,17 @@ def get_qualified_fund_candidates_by_bk_theme(user) -> List[Dict]:
       1. 先遍历所有 BK 主题；
       2. 再从指数实时快照里反查 SEC_CODE 包含该 BK 的指数；
       3. 指数热度/净流入/近 10 日正流入/近 3 日累计净流入规则与现有逻辑保持一致；
-      4. 跟踪基金仍按 A 股指数 C 类、7 天后低赎回费、规模最大来选代表。
+      4. 跟踪基金仍按 A 股指数 C 类、7 天后低赎回费、规模最大来选代表；
+      5. 主题族基于全量 BK 主题名称自动归组（如房地产/房地产开发/房地产服务）；
+      6. 同一主题族只保留 1 只代表基金。
 
-    这会保留“一个主题对应一个代表基金”的结果，便于评估 BK 主题驱动方案的可行性。
+    这会保留“一个主题族对应一个代表基金”的结果，避免同一行业族内多只基金同时入组。
     """
     theme_name_map = _get_all_bk_themes(user)
     if not theme_name_map:
         logger.info("BK 主题列表为空，无法执行 BK 主题驱动筛选。")
         return []
+    theme_family_map = _build_theme_family_map(theme_name_map)
 
     market_index_service = MarketIndexService()
     snapshots = market_index_service.fetch_all_indices_realtime_market_snapshots(
@@ -501,8 +509,8 @@ def get_qualified_fund_candidates_by_bk_theme(user) -> List[Dict]:
     )
 
     fund_info_cache: Dict[str, object] = {}
-    theme_to_signal_indices: Dict[str, Set[str]] = {}
-    theme_candidates: Dict[str, List[Dict]] = {}
+    family_to_signal_indices: Dict[str, Set[str]] = {}
+    family_candidates: Dict[str, List[Dict]] = {}
 
     for snapshot in signal_qualified:
         sec_codes = [code.strip() for code in str(snapshot.get("sec_code") or "").split(",") if code.strip()]
@@ -518,17 +526,27 @@ def get_qualified_fund_candidates_by_bk_theme(user) -> List[Dict]:
         if not best_fund:
             continue
 
+        index_code = str(snapshot.get("index_code") or "")
+        theme_codes_by_family: Dict[str, List[str]] = {}
         for theme_code in matched_theme_codes:
-            theme_to_signal_indices.setdefault(theme_code, set()).add(str(snapshot.get("index_code") or ""))
-            theme_candidates.setdefault(theme_code, []).append({
+            family_name = theme_family_map.get(theme_code, theme_name_map.get(theme_code, theme_code))
+            theme_codes_by_family.setdefault(family_name, []).append(theme_code)
+
+        for family, theme_codes in theme_codes_by_family.items():
+            family_to_signal_indices.setdefault(family, set()).add(index_code)
+            primary_theme_code = theme_codes[0]
+            family_candidates.setdefault(family, []).append({
                 **snapshot,
                 **best_fund,
-                "theme_code": theme_code,
-                "theme_name": theme_name_map.get(theme_code, theme_code),
+                "theme_family": family,
+                "theme_code": primary_theme_code,
+                "theme_name": theme_name_map.get(primary_theme_code, primary_theme_code),
+                "theme_codes": list(theme_codes),
+                "theme_names": [theme_name_map.get(code, code) for code in theme_codes],
             })
 
     result: List[Dict] = []
-    for theme_code, candidates in theme_candidates.items():
+    for family, candidates in family_candidates.items():
         candidates.sort(
             key=lambda row: (
                 _safe_float(row.get("latest_heat_score"), 0.0),
@@ -540,7 +558,7 @@ def get_qualified_fund_candidates_by_bk_theme(user) -> List[Dict]:
         best = candidates[0]
         result.append({
             **best,
-            "candidate_index_count": len(candidates),
+            "candidate_index_count": len({str(row.get("index_code") or "") for row in candidates}),
         })
 
     result.sort(
@@ -553,14 +571,16 @@ def get_qualified_fund_candidates_by_bk_theme(user) -> List[Dict]:
     )
 
     logger.info(
-        f"[BK主题驱动] 通过资金面过滤的主题数="
-        f"{sum(1 for code in theme_name_map if theme_to_signal_indices.get(code))}，"
-        f"最终能落到场外指数 C 类基金的主题数={len(result)}，"
+        f"[BK主题驱动] 自动归组后主题族数={len(set(theme_family_map.values()))}，"
+        f"通过资金面过滤的主题族数="
+        f"{sum(1 for family in family_to_signal_indices if family_to_signal_indices.get(family))}，"
+        f"最终能落到场外指数 C 类基金的基金数={len(result)}，"
         f"去重后基金数={len({str(row.get('fund_code') or '') for row in result if row.get('fund_code')})}"
     )
     for row in result:
         logger.info(
-            f"[BK主题驱动候选] {row['theme_code']} {row['theme_name']} <- "
+            f"[BK主题驱动候选] 主题族={row.get('theme_family', '-')} "
+            f"{_format_candidate_theme_summary(row)} <- "
             f"{row['index_code']} {row['index_name']} <- "
             f"{row['fund_code']} {row['fund_name']} "
             f"(heat={_safe_float(row.get('latest_heat_score')):.2f}, "
@@ -590,22 +610,30 @@ def _dedup_candidates_by_fund_code(candidates: List[Dict]) -> List[Dict]:
 
         theme_code = str(candidate.get("theme_code") or "").strip()
         theme_name = str(candidate.get("theme_name") or "").strip()
+        candidate_theme_codes = [
+            str(code).strip() for code in (candidate.get("theme_codes") or ([theme_code] if theme_code else [])) if str(code).strip()
+        ]
+        candidate_theme_names = [
+            str(name).strip() for name in (candidate.get("theme_names") or ([theme_name] if theme_name else [])) if str(name).strip()
+        ]
 
         existing = seen_by_fund.get(fund_code)
         if existing is None:
             merged = {
                 **candidate,
-                "theme_codes": [theme_code] if theme_code else [],
-                "theme_names": [theme_name] if theme_name else [],
+                "theme_codes": candidate_theme_codes,
+                "theme_names": candidate_theme_names,
             }
             seen_by_fund[fund_code] = merged
             deduped.append(merged)
             continue
 
-        if theme_code and theme_code not in existing["theme_codes"]:
-            existing["theme_codes"].append(theme_code)
-        if theme_name and theme_name not in existing["theme_names"]:
-            existing["theme_names"].append(theme_name)
+        for code in candidate_theme_codes:
+            if code not in existing["theme_codes"]:
+                existing["theme_codes"].append(code)
+        for name in candidate_theme_names:
+            if name not in existing["theme_names"]:
+                existing["theme_names"].append(name)
 
     return deduped
 

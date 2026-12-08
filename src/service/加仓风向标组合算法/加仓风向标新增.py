@@ -28,12 +28,67 @@ from src.API.交易管理.feeMrg import getFee
 from src.service.公共服务.redeem_fee_filter_service import is_high_frequency_index_fee_ok
 from src.service.公共服务.risk_control_service import check_hqb_risk_allowed
 from src.service.公共服务.fund_theme_group_service import (
-    get_theme_group_key_and_label,
+    get_primary_theme,
 )
 from src.service.公共服务.index_heat_service import get_latest_realtime_index_heat
+from src.service.大数据.主题组去重 import (
+    build_theme_codes_by_family,
+    build_theme_family_map,
+    format_theme_family_entries,
+    get_all_bk_theme_name_map_from_db,
+)
 
 # 配置日志
 logger = get_logger(__name__)
+
+
+def _get_theme_family_entries_from_fund_info(fund_info, theme_name_map: Dict[str, str], theme_family_map: Dict[str, str]) -> List[Dict[str, object]]:
+    theme_codes: List[str] = []
+
+    for theme in getattr(fund_info, "theme_infos", None) or []:
+        sec_code = str(getattr(theme, "sec_code", "") or "").strip()
+        if sec_code.upper().startswith("BK") and sec_code not in theme_codes:
+            theme_codes.append(sec_code)
+
+    for theme in getattr(fund_info, "relate_themes", None) or []:
+        sec_code = str(getattr(theme, "sec_code", "") or "").strip()
+        if sec_code.upper().startswith("BK") and sec_code not in theme_codes:
+            theme_codes.append(sec_code)
+
+    if not theme_codes:
+        primary_theme = get_primary_theme(fund_info)
+        if primary_theme:
+            sec_code = str(primary_theme[0] or "").strip()
+            if sec_code.upper().startswith("BK"):
+                theme_codes.append(sec_code)
+
+    family_to_theme_codes = build_theme_codes_by_family(theme_codes, theme_name_map, theme_family_map)
+    result: List[Dict[str, object]] = []
+    for family_name, family_theme_codes in family_to_theme_codes.items():
+        result.append({
+            "theme_family": family_name,
+            "theme_codes": list(family_theme_codes),
+            "theme_names": [theme_name_map.get(code, code) for code in family_theme_codes],
+        })
+
+    if result:
+        return result
+
+    index_code = str(getattr(fund_info, "index_code", "") or "").strip()
+    if index_code:
+        return [{
+            "theme_family": f"index:{index_code}",
+            "theme_codes": [],
+            "theme_names": [],
+        }]
+    return []
+
+
+def _get_theme_family_keys_and_label(fund_info, theme_name_map: Dict[str, str], theme_family_map: Dict[str, str]):
+    entries = _get_theme_family_entries_from_fund_info(fund_info, theme_name_map, theme_family_map)
+    keys = [f"theme_family:{entry['theme_family']}" for entry in entries]
+    label = format_theme_family_entries(entries)
+    return keys, label, entries
 
 def _check_wind_vane_hqb_risk(user: User, total_budget: float, threshold: float = 20.0) -> bool:
     """
@@ -159,6 +214,8 @@ def add_new_funds(
         fee_cache: Dict[str, Dict] = {}
         fund_info_cache: Dict[str, Optional[object]] = {}
         index_heat_cache: Dict[str, Optional[float]] = {}
+        theme_name_map = get_all_bk_theme_name_map_from_db()
+        theme_family_map = build_theme_family_map(theme_name_map)
 
         def _get_cached_fund_info(fund_code: str):
             if not fund_code:
@@ -189,8 +246,8 @@ def add_new_funds(
                 user_fund_codes.add(asset.fund_code)
             try:
                 fund_info = _get_cached_fund_info(getattr(asset, "fund_code", None))
-                group_key, _ = get_theme_group_key_and_label(fund_info)
-                if group_key:
+                group_keys, _, _ = _get_theme_family_keys_and_label(fund_info, theme_name_map, theme_family_map)
+                for group_key in group_keys:
                     user_group_keys.add(group_key)
             except Exception as e:
                 logger.warning(f"获取基金 {getattr(asset, 'fund_code', 'N/A')} 信息失败: {e}")
@@ -252,8 +309,9 @@ def add_new_funds(
                 logger.warning(f"获取基金 {code} 信息失败，跳过该基金：{e}")
                 continue
 
-            group_key, group_label = get_theme_group_key_and_label(info)
-            if group_key and group_key in user_group_keys:
+            group_keys, group_label, group_entries = _get_theme_family_keys_and_label(info, theme_name_map, theme_family_map)
+            conflicted_keys = [group_key for group_key in group_keys if group_key in user_group_keys]
+            if conflicted_keys:
                 logger.info(
                     f"主题重复，跳过新增：{name}({code})，"
                     f"{group_label} 已在当前持仓中存在"
@@ -281,10 +339,17 @@ def add_new_funds(
             # 记录成功通过风向标+净值门槛的候选基金条件
             rank_100 = getattr(f, 'rank_100day', '未知')
             product_rank = getattr(f, 'product_rank', '未知')
-            logger.info(f"成功通过净值门槛加入最终候选: {name}({code}) [fund_type={ftype}, rank_100day={rank_100}, product_rank={product_rank}]")
+            logger.info(
+                f"成功通过净值门槛加入最终候选: {name}({code}) "
+                f"[fund_type={ftype}, rank_100day={rank_100}, product_rank={product_rank}, groups={group_label}]"
+            )
 
-            if group_key:
-                existing = grouped_candidates.get(group_key)
+            if group_keys:
+                existing = None
+                for group_key in group_keys:
+                    if group_key in grouped_candidates:
+                        existing = grouped_candidates[group_key]
+                        break
                 current_heat = _get_init_heat_score(info)
                 current_rank = getattr(f, 'product_rank', float('inf'))
                 existing_rank = getattr(existing['fund'], 'product_rank', float('inf')) if existing else float('inf')
@@ -313,20 +378,36 @@ def add_new_funds(
                             f"{group_label}，heat_score={current_heat if current_heat is not None else '-'}，"
                             f"product_rank={current_rank}"
                         )
-                    grouped_candidates[group_key] = {
+                        stale_keys = [key for key, value in grouped_candidates.items() if value is existing]
+                        for stale_key in stale_keys:
+                            grouped_candidates.pop(stale_key, None)
+                    candidate_payload = {
                         'fund': f,
                         'fund_info': info,
                         'heat_score': current_heat,
+                        'group_label': group_label,
+                        'theme_family_entries': group_entries,
                     }
+                    for group_key in group_keys:
+                        grouped_candidates[group_key] = candidate_payload
                 else:
                     logger.info(
                         f"主题去重跳过候选：{name}({code})，"
                         f"{group_label} 已保留更优基金 {getattr(existing['fund'], 'fund_name', 'N/A')}({getattr(existing['fund'], 'fund_code', 'N/A')})"
                     )
             else:
+                setattr(f, "theme_family_entries", group_entries)
                 candidates.append(f)
 
-        candidates.extend(candidate['fund'] for candidate in grouped_candidates.values())
+        seen_candidate_codes: Set[str] = set()
+        for candidate in grouped_candidates.values():
+            candidate_fund = candidate['fund']
+            candidate_code = getattr(candidate_fund, 'fund_code', None)
+            if not candidate_code or candidate_code in seen_candidate_codes:
+                continue
+            setattr(candidate_fund, "theme_family_entries", candidate.get("theme_family_entries") or [])
+            seen_candidate_codes.add(candidate_code)
+            candidates.append(candidate_fund)
 
         if not candidates:
             logger.info("候选基金为空：风向标基金均已持有或主题重复，退出新增流程")

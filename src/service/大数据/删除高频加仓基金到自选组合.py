@@ -18,6 +18,7 @@ logger = get_logger(__name__)
 def get_frequent_index_funds(user, days: int = 180, min_appear: int = 10) -> Set[str]:
     """
     Find index funds that appeared more than min_appear times in the last days trading days.
+    候选结果已在 query_frequent_index_funds 中按主题组完成去重。
     Returns a set of fund codes.
     
     Args:

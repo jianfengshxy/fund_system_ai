@@ -14,11 +14,13 @@ from src.API.交易管理.feeMrg import getFee
 from src.common.logger import get_logger
 from src.service.公共服务.redeem_fee_filter_service import is_high_frequency_index_fee_ok
 from src.service.大数据.高频加仓基金查询 import query_frequent_index_funds
+from src.service.大数据.主题组去重 import format_theme_family_entries
 
 logger = get_logger(__name__)
 
 
 def get_frequent_index_funds(user, days: int = 180, min_appear: int = 10) -> List[Dict]:
+    """返回已按主题组去重后的高频指数基金候选。"""
     return query_frequent_index_funds(user=user, days=days, min_appear=min_appear)
 
 def _collect_items(obj) -> List[Dict]:
@@ -170,7 +172,10 @@ def add_frequent_funds_to_fast_profit_group(user, days: int = 180, min_appear: i
             stats['skipped'] += 1
             continue
             
-        logger.info(f"Adding {fund_name} ({fund_code}) to group... (Appearances: {cnt})")
+        logger.info(
+            f"Adding {fund_name} ({fund_code}) to group... "
+            f"(Appearances: {cnt}, groups={format_theme_family_entries(fund.get('theme_families') or [])})"
+        )
         
         try:
             resp = add_to_favorites(fund_code=fund_code, group_id=int(group_id), user=user)

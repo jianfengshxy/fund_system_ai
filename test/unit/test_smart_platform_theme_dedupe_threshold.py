@@ -104,3 +104,41 @@ def test_dedup_candidates_by_theme_blocks_overlap_when_match_score_above_70():
     result = service_module._dedup_candidates_by_theme(candidates)
 
     assert [row["fund_code"] for row in result] == ["FUND_A"]
+
+
+def test_build_theme_family_map_groups_all_prefix_themes_automatically():
+    theme_name_map = {
+        "BK000105": "房地产",
+        "BK000106": "房地产开发",
+        "BK000107": "房地产服务",
+        "BK000200": "汽车",
+        "BK000201": "汽车零部件",
+        "BK000202": "汽车服务",
+        "BK000300": "创新药",
+    }
+
+    family_map = service_module._build_theme_family_map(theme_name_map)
+
+    assert family_map == {
+        "BK000105": "房地产",
+        "BK000106": "房地产",
+        "BK000107": "房地产",
+        "BK000200": "汽车",
+        "BK000201": "汽车",
+        "BK000202": "汽车",
+        "BK000300": "创新药",
+    }
+
+
+def test_build_theme_family_map_uses_shortest_existing_prefix_as_family():
+    theme_name_map = {
+        "BK1": "新能源",
+        "BK2": "新能源车",
+        "BK3": "新能源车电池",
+    }
+
+    family_map = service_module._build_theme_family_map(theme_name_map)
+
+    assert family_map["BK1"] == "新能源"
+    assert family_map["BK2"] == "新能源"
+    assert family_map["BK3"] == "新能源"

@@ -409,6 +409,8 @@ def increase_gold_funds(
     theme_detail_snapshot_cache: Dict[str, Dict] = {}
 
     def _get_effective_fund_limit(fund_code: str) -> Optional[float]:
+        if not fund_limit_enabled_by_hqb_ratio:
+            return None
         fund_limit = payload_limit_dict.get(fund_code)
         if fund_limit is not None:
             return fund_limit
@@ -811,16 +813,29 @@ def increase_gold_funds(
         f"total_limit={total_limit if total_limit is not None else '无限制'}"
     )
 
-    # 活期宝风控仅用于阻止首次开新仓，不影响已有持仓的后续加仓。
+    # 开新仓逻辑保持原样，继续由 hqb_ratio_limit_enabled 控制：
+    # 1) 开关开启：按活期宝占比校验是否允许开新仓
+    # 2) 开关关闭：跳过活期宝占比校验，允许开新仓
+    #
+    # 本次仅优化单基金 limit 的生效条件：
+    # - 当开关开启且活期宝占比不足 20% 时，启用单基金 limit 约束
+    # - 当活期宝占比达到 20%，或开关关闭时，不限制单基金金额
     if hqb_ratio_limit_enabled:
-        hqb_new_position_allowed = check_hqb_risk_allowed(user, threshold=HQB_NEW_POSITION_THRESHOLD)
+        hqb_ratio_risk_passed = check_hqb_risk_allowed(user, threshold=HQB_NEW_POSITION_THRESHOLD)
+        hqb_new_position_allowed = hqb_ratio_risk_passed
+        fund_limit_enabled_by_hqb_ratio = not hqb_ratio_risk_passed
         logger.info(
             f"[黄金多利] 组合 {sub_account_name} 启用活期宝新仓限制，阈值={HQB_NEW_POSITION_THRESHOLD:.1f}% ，"
-            f"校验结果={'通过' if hqb_new_position_allowed else '未通过'}"
+            f"校验结果={'通过' if hqb_new_position_allowed else '未通过'}，"
+            f"单基金limit={'关闭' if hqb_ratio_risk_passed else '开启'}"
         )
     else:
         hqb_new_position_allowed = True
-        logger.info(f"[黄金多利] 组合 {sub_account_name} 已关闭活期宝新仓限制，允许跳过活期宝占比校验")
+        fund_limit_enabled_by_hqb_ratio = False
+        logger.info(
+            f"[黄金多利] 组合 {sub_account_name} 已关闭活期宝新仓限制，"
+            f"开新仓逻辑保持放开，单基金limit保持关闭"
+        )
 
     # 优先验证组合总资产是否已超过限制，超过则直接输出原因并返回
     if total_limit is not None and total_metric >= total_limit:

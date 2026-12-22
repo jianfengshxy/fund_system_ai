@@ -233,12 +233,19 @@ def increase_gold_funds(
         buy_context: str,
     ) -> tuple[float, str]:
         # 新分段口径：
+        # 0) 只要预估收益率低于 -1% 进入加仓候选，就必须先通过 nav5_gate（站上 5 日均线）
         # 1) (-1, -5]   -> 1 倍
         # 2) (-5, -10]  -> 2 倍
-        # 3) < -10      -> 仅当资金热度过滤开关开启、通过三层净流入过滤，且站上 5 日均线时 3 倍
+        # 3) < -10      -> 在已通过 nav5_gate 的前提下，仍需资金热度过滤开关开启且通过三层净流入过滤，方可 3 倍
         # 返回值第二项是判定原因，供调用方输出 [加仓判定] 结论日志。
         if estimated_profit_rate >= -1.0:
             return 0.0, "预估收益率未低于 -1.0%，不触发加仓"
+        if not nav5_gate(fund_info, fund_name, fund_code, logger):
+            logger.info(
+                f"持仓基金 {fund_name}({fund_code}) 预估收益率 {estimated_profit_rate:.2f}% 已触发加仓档位，"
+                f"但未站上 5 日均线，继续等待"
+            )
+            return 0.0, "未站上 5 日均线（估值/净值 <= 5日均值），各档位加仓继续等待"
         if estimated_profit_rate >= -5.0:
             return float(base_amt), "1 倍加仓（回撤 -1% ~ -5%）"
         if estimated_profit_rate >= -10.0:
@@ -250,13 +257,6 @@ def increase_gold_funds(
                 f"但资金热度过滤器未开启，放弃 3 倍加仓"
             )
             return 0.0, "资金热度过滤器未开启（index_heat_filter_enabled=false），放弃 3 倍加仓"
-
-        if not nav5_gate(fund_info, fund_name, fund_code, logger):
-            logger.info(
-                f"持仓基金 {fund_name}({fund_code}) 回撤 {estimated_profit_rate:.2f}% 低于 -10%，"
-                f"但未站上 5 日均线，继续等待"
-            )
-            return 0.0, "未站上 5 日均线（估值/净值 <= 5日均值），3 倍加仓继续等待"
 
         heat_ok, heat_reason = _passes_market_heat_filter(
             fund_code=fund_code,

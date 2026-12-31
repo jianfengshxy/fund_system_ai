@@ -560,7 +560,8 @@ const mergeTakeProfitInfo = (details: AssetDetail[], items: TakeProfitItem[]): A
       tp_stop_rate_source: tp.stop_rate_source,
       tp_strategy: tp.strategy,
       tp_reached: tp.reached,
-      tp_gap: tp.gap
+      tp_gap: tp.gap,
+      tp_profit_rate: tp.estimated_profit_rate
     }
   })
 }
@@ -1253,10 +1254,12 @@ onMounted(async () => {
                     <span v-else class="text-gray-400">-</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="距止盈" align="center" width="115">
+                <el-table-column label="距止盈" align="center" width="135">
                   <template #default="{ row }">
                     <template v-if="row.tp_stop_rate !== undefined && row.tp_stop_rate !== null">
-                      <el-tag v-if="row.tp_reached" type="danger" size="small">已触发</el-tag>
+                      <el-tag v-if="row.tp_reached" type="danger" size="small">
+                        已触发 {{ formatNumber(row.tp_profit_rate) }}%
+                      </el-tag>
                       <span
                         v-else-if="row.tp_gap !== undefined && row.tp_gap !== null"
                         class="text-xs text-gray-500"
@@ -1318,7 +1321,7 @@ onMounted(async () => {
                     <template v-if="row.tp_stop_rate !== undefined && row.tp_stop_rate !== null">
                       <div class="font-bold text-[#fa8c16]">{{ formatNumber(row.tp_stop_rate) }}%</div>
                       <div class="text-xs" :class="row.tp_reached ? 'text-red-500' : 'text-gray-500'">
-                        <template v-if="row.tp_reached">已触发</template>
+                        <template v-if="row.tp_reached">已触发 {{ formatNumber(row.tp_profit_rate) }}%</template>
                         <template v-else-if="row.tp_gap !== undefined && row.tp_gap !== null">
                           还需涨 {{ formatNumber(row.tp_gap) }}%
                         </template>

@@ -5,7 +5,9 @@
 按「实际执行策略」的优先级解析每只基金的止盈点：
 
   1. 基金级配置（任务 payload 中 fund_list[].stop_rate / fundcodelist[].stoprate）
+     —— 只要该键存在即为已定义；留空（"" / None）表示按波动率口径止盈，同样优先于组合级
   2. 组合级配置（任务 payload 顶层的 stop_rate，目前仅黄金多利支持）
+     —— 仅当基金级完全未定义（无 stop_rate 键）时才生效
   3. 策略内置动态值（波动率 clamp / 固定阈值）
 
 未匹配到任何止盈任务时，仍按波动率默认口径给出参考止盈点，并在来源中标注。
@@ -54,6 +56,7 @@ HANDLER_PRIORITY = [
 ]
 
 SOURCE_FUND = "基金级配置"
+SOURCE_FUND_VOLATILITY = "基金级配置(按波动率)"
 SOURCE_PORTFOLIO = "组合级配置"
 SOURCE_VOLATILITY = "波动率计算"
 SOURCE_FIXED = "固定阈值"
@@ -195,11 +198,18 @@ def _load_task_config(user: Any) -> _TaskConfig:
             if not isinstance(fund, dict):
                 continue
             code = fund.get("fund_code") or fund.get("fundcode") or fund.get("FundCode") or fund.get("code")
-            stop_rate = _safe_float(fund.get("stop_rate") if fund.get("stop_rate") is not None else fund.get("stoprate"))
-            if not code or stop_rate is None:
+            if not code:
                 continue
+            if "stop_rate" in fund:
+                raw_stop_rate = fund.get("stop_rate")
+            elif "stoprate" in fund:
+                raw_stop_rate = fund.get("stoprate")
+            else:
+                # 基金级未定义 stop_rate，回退到组合级配置
+                continue
+            # 留空（"" / None）时记为 None，表示该基金按策略内置的波动率口径止盈
             cfg.fund_stop_rates.setdefault(str(code), []).append(
-                {"stop_rate": stop_rate, "portfolios": portfolio_names, **task}
+                {"stop_rate": _safe_float(raw_stop_rate), "portfolios": portfolio_names, **task}
             )
 
     return cfg
@@ -220,7 +230,11 @@ def _resolve_stop_rate(
     fund_type: str,
     volatility: float,
 ) -> Tuple[float, str, Optional[Dict[str, Any]]]:
-    """按 基金级 > 组合级 > 策略默认 的顺序解析止盈点。"""
+    """按 基金级 > 组合级 > 策略默认 的顺序解析止盈点。
+
+    基金级 stop_rate 只要键存在即为已定义：留空（"" / None）表示按波动率口径止盈，
+    仍优先于组合级配置。
+    """
     candidates = cfg.fund_stop_rates.get(str(fund_code)) or []
     # 仅采用绑定当前组合的任务配置
     fund_config = next(
@@ -228,6 +242,10 @@ def _resolve_stop_rate(
         None,
     )
     if fund_config:
+        if fund_config["stop_rate"] is None:
+            # 基金级显式留空：按策略内置的波动率口径止盈，且优先于组合级配置
+            stop_rate, _ = _strategy_stop_rate(fund_config.get("handler"), fund_type, volatility)
+            return stop_rate, SOURCE_FUND_VOLATILITY, fund_config
         return fund_config["stop_rate"], SOURCE_FUND, fund_config
 
     portfolio_config = cfg.portfolio_stop_rates.get(portfolio_name)

@@ -68,6 +68,10 @@ def redeem_gold_funds(
         except Exception:
             portfolio_stop_rate = None
 
+    # 基金级 stop_rate 的三种语义：
+    #   1) 有数值（如 3）        -> 以该值作为该基金止盈点，优先级最高
+    #   2) 键存在但留空（""/None）-> 显式指定"按波动率口径止盈"，同样优先于组合级配置
+    #   3) 键不存在              -> 基金级未定义，回退组合级配置，再回退波动率默认值
     fund_stop_rate = None
     if isinstance(fund_list, list) and fund_list:
         m = {}
@@ -77,12 +81,10 @@ def redeem_gold_funds(
             code = item.get("fund_code") or item.get("fundcode") or item.get("FundCode") or item.get("code")
             if not code:
                 continue
-            raw_stop_rate = item.get("stop_rate")
-            try:
-                item_stop_rate = float(raw_stop_rate) if raw_stop_rate is not None else None
-            except Exception:
-                item_stop_rate = None
-            m[str(code)] = item_stop_rate
+            if "stop_rate" not in item:
+                continue
+            # 留空/非数值统一记为 None，表示该基金按波动率口径止盈
+            m[str(code)] = _safe_float(item.get("stop_rate"), None)
         if m:
             fund_stop_rate = m
 
@@ -114,12 +116,19 @@ def redeem_gold_funds(
             fund_type = getattr(fund_info, "fund_type", "未知") if fund_info else "未知"
             
             default_stop_rate = _get_default_stop_rate(fund_info) if fund_info else 5.0
-            configured_stop_rate = fund_stop_rate.get(fund_code_str) if fund_stop_rate is not None else None
+            # 只要 fund_list 中存在该基金的 stop_rate 键，即视为"基金级已定义"：
+            # 值为空（None）时按波动率口径止盈，并优先于组合级配置；键缺失才回退组合级
+            fund_level_defined = fund_stop_rate is not None and fund_code_str in fund_stop_rate
+            configured_stop_rate = fund_stop_rate.get(fund_code_str) if fund_level_defined else None
             resolved_stop_rate = None
             stop_rate_source = None
-            if configured_stop_rate is not None:
-                resolved_stop_rate = configured_stop_rate
-                stop_rate_source = "基金级配置"
+            if fund_level_defined:
+                if configured_stop_rate is not None:
+                    resolved_stop_rate = configured_stop_rate
+                    stop_rate_source = "基金级配置"
+                else:
+                    resolved_stop_rate = default_stop_rate
+                    stop_rate_source = "基金级配置(按波动率)"
             elif portfolio_stop_rate is not None:
                 resolved_stop_rate = portfolio_stop_rate
                 stop_rate_source = "组合级配置"

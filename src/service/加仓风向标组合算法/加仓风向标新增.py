@@ -29,6 +29,7 @@ from src.service.公共服务.redeem_fee_filter_service import is_high_frequency
 from src.service.公共服务.risk_control_service import check_hqb_risk_allowed
 from src.service.公共服务.fund_theme_group_service import (
     get_primary_theme,
+    register_group_candidate,
 )
 from src.service.公共服务.index_heat_service import get_latest_realtime_index_heat
 from src.service.大数据.主题组去重 import (
@@ -112,11 +113,44 @@ def _get_theme_family_entries_from_fund_info(fund_info, theme_name_map: Dict[str
     return []
 
 
-def _get_theme_family_keys_and_label(fund_info, theme_name_map: Dict[str, str], theme_family_map: Dict[str, str]):
+def _get_group_keys_and_label(fund_info, theme_name_map: Dict[str, str], theme_family_map: Dict[str, str]):
+    """返回基金的全部去重分组键（主题族键 + 指数基金的同指数键）与展示标签。
+
+    - 主题族键：沿用“行业主题族”口径，指数新增场景仅取关联度最高的主题占位；
+    - 同指数键：指数基金（fund_type='000'）额外附加 index:{index_code}，
+      与加仓逻辑保持一致，保证“同指数只保留一只”，并拦截持仓中已有的同指数基金。
+    """
     entries = _get_theme_family_entries_from_fund_info(fund_info, theme_name_map, theme_family_map)
     keys = [f"theme_family:{entry['theme_family']}" for entry in entries]
     label = format_theme_family_entries(entries)
+
+    fund_type = str(getattr(fund_info, "fund_type", "") or "").strip()
+    index_code = str(getattr(fund_info, "index_code", "") or "").strip()
+    if fund_type == "000" and index_code:
+        index_key = f"index:{index_code}"
+        if index_key not in keys:
+            keys.append(index_key)
     return keys, label, entries
+
+
+def _should_replace_init_candidate(current: Dict[str, object], existing: Dict[str, object]) -> bool:
+    """判断新候选是否应替换同分组已有代表（与加仓逻辑同口径：指数比热度，其余比排名）。"""
+    current_info = current.get("fund_info")
+    existing_info = existing.get("fund_info")
+    current_heat = current.get("heat_score")
+    existing_heat = existing.get("heat_score")
+    current_rank = getattr(current.get("fund"), "product_rank", float("inf"))
+    existing_rank = getattr(existing.get("fund"), "product_rank", float("inf"))
+
+    if getattr(current_info, "fund_type", None) == "000" and getattr(existing_info, "fund_type", None) == "000":
+        if current_heat is not None and existing_heat is not None and abs(current_heat - existing_heat) > 1e-9:
+            return current_heat > existing_heat
+        if current_heat is not None and existing_heat is None:
+            return True
+        if current_heat is None and existing_heat is not None:
+            return False
+    return current_rank < existing_rank
+
 
 def _check_wind_vane_hqb_risk(user: User, total_budget: float, threshold: float = 20.0) -> bool:
     """
@@ -200,7 +234,7 @@ def add_new_funds(
     流程：
       1) 获取组合资产与持仓
       2) 若“基金数>=阈值”且“资产总和>总预算的80%”，停止新增（联合条件）
-      3) 获取风向标并按 fund_type 过滤，去除已持有及重复指数
+      3) 获取风向标并按 fund_type 过滤，去除已持有及“同主题族/同指数”的基金
       4) 按排名排序并截取前 fund_num 只
       5) 根据余额可用性下调买入只数
       6) 下单
@@ -269,17 +303,40 @@ def add_new_funds(
 
         user_fund_codes: Set[str] = set()
         user_group_keys: Set[str] = set()
+        # 记录每个去重分组键对应的“已持有基金”，便于把同主题的候选与持有基金对应展示
+        user_group_owners: Dict[str, Dict[str, str]] = {}
+        # 已持有基金的“主题族”清单，用于与候选基金做同主题对照
+        held_fund_entries: List[Dict[str, str]] = []
         for asset in user_assets:
             # 记录已持有基金代码
             if getattr(asset, 'fund_code', None):
                 user_fund_codes.add(asset.fund_code)
+            code = getattr(asset, "fund_code", None)
+            name = getattr(asset, "fund_name", None) or code or "N/A"
             try:
-                fund_info = _get_cached_fund_info(getattr(asset, "fund_code", None))
-                group_keys, _, _ = _get_theme_family_keys_and_label(fund_info, theme_name_map, theme_family_map)
+                fund_info = _get_cached_fund_info(code)
+                group_keys, group_label, _ = _get_group_keys_and_label(fund_info, theme_name_map, theme_family_map)
                 for group_key in group_keys:
                     user_group_keys.add(group_key)
+                    user_group_owners.setdefault(group_key, {
+                        "fund_code": str(code or "-"),
+                        "fund_name": str(name),
+                        "group_label": group_label,
+                    })
+                held_fund_entries.append({
+                    "fund_code": str(code or "-"),
+                    "fund_name": str(name),
+                    "group_label": group_label,
+                })
             except Exception as e:
                 logger.warning(f"获取基金 {getattr(asset, 'fund_code', 'N/A')} 信息失败: {e}")
+
+        # 打印当前持仓基金的主题族分布，便于与候选基金同主题对照
+        if held_fund_entries:
+            logger.info("---------- 当前持仓基金主题族分布 ----------")
+            for idx, entry in enumerate(held_fund_entries, 1):
+                logger.info(f"  [{idx}] {entry['fund_name']}({entry['fund_code']}) -> {entry['group_label']}")
+            logger.info("------------------------------------------")
 
         # 仅当“基金数量过多”且“资产总和超过70%”两个条件同时满足时，才退出
         total_asset_value = sum(
@@ -323,6 +380,8 @@ def add_new_funds(
         # 去除已持有的基金；指数基金避免重复跟踪同一指数；新增：在候选阶段应用净值门槛
         candidates = []
         grouped_candidates: Dict[str, Dict[str, object]] = {}
+        # 记录“同主题被拦截”的候选，便于与持有基金一一对应展示
+        theme_conflict_records: List[Dict[str, object]] = []
         for f in wind_vane_funds:
             code = getattr(f, 'fund_code', None)
             if not code or code in user_fund_codes:
@@ -338,13 +397,29 @@ def add_new_funds(
                 logger.warning(f"获取基金 {code} 信息失败，跳过该基金：{e}")
                 continue
 
-            group_keys, group_label, group_entries = _get_theme_family_keys_and_label(info, theme_name_map, theme_family_map)
-            conflicted_keys = [group_key for group_key in group_keys if group_key in user_group_keys]
-            if conflicted_keys:
+            group_keys, group_label, group_entries = _get_group_keys_and_label(info, theme_name_map, theme_family_map)
+            # 找出与当前持仓重叠的分组键，并定位到对应的持有基金
+            occupied_keys = [key for key in group_keys if key in user_group_keys]
+            if occupied_keys:
+                owners: List[Dict[str, str]] = []
+                for key in occupied_keys:
+                    owner = user_group_owners.get(key)
+                    if owner and owner not in owners:
+                        owners.append(owner)
+                owner_text = "；".join(
+                    f"{owner['fund_name']}({owner['fund_code']}) [{owner['group_label']}]"
+                    for owner in owners
+                ) or "未知持有基金"
                 logger.info(
-                    f"主题重复，跳过新增：{name}({code})，"
-                    f"{group_label} 已在当前持仓中存在"
+                    f"主题或指数重复，跳过新增：候选 {name}({code}) [{group_label}] "
+                    f"↔ 已持有 {owner_text}"
                 )
+                theme_conflict_records.append({
+                    "candidate_name": name,
+                    "candidate_code": str(code or "-"),
+                    "group_label": group_label,
+                    "owners": owners,
+                })
                 continue
 
             if ftype == '000':
@@ -374,55 +449,33 @@ def add_new_funds(
             )
 
             if group_keys:
-                existing = None
-                for group_key in group_keys:
-                    if group_key in grouped_candidates:
-                        existing = grouped_candidates[group_key]
-                        break
                 current_heat = _get_init_heat_score(info)
-                current_rank = getattr(f, 'product_rank', float('inf'))
-                existing_rank = getattr(existing['fund'], 'product_rank', float('inf')) if existing else float('inf')
-                should_replace = False
-                if existing is None:
-                    should_replace = True
-                else:
-                    existing_info = existing['fund_info']
-                    existing_heat = existing['heat_score']
-                    if getattr(info, 'fund_type', None) == '000' and getattr(existing_info, 'fund_type', None) == '000':
-                        if current_heat is not None and existing_heat is not None and abs(current_heat - existing_heat) > 1e-9:
-                            should_replace = current_heat > existing_heat
-                        elif current_heat is not None and existing_heat is None:
-                            should_replace = True
-                        elif current_heat is None and existing_heat is not None:
-                            should_replace = False
-                        else:
-                            should_replace = current_rank < existing_rank
-                    else:
-                        should_replace = current_rank < existing_rank
-                if should_replace:
+                candidate_payload = {
+                    'fund': f,
+                    'fund_info': info,
+                    'heat_score': current_heat,
+                    'group_label': group_label,
+                    'theme_family_entries': group_entries,
+                }
+                registered, existing = register_group_candidate(
+                    grouped_candidates,
+                    group_keys,
+                    candidate_payload,
+                    _should_replace_init_candidate,
+                )
+                if registered:
                     if existing is not None:
                         logger.info(
-                            f"主题去重保留更优候选：{name}({code}) 替换 "
+                            f"主题族去重保留更优候选：{name}({code}) 替换 "
                             f"{getattr(existing['fund'], 'fund_name', 'N/A')}({getattr(existing['fund'], 'fund_code', 'N/A')})，"
                             f"{group_label}，heat_score={current_heat if current_heat is not None else '-'}，"
-                            f"product_rank={current_rank}"
+                            f"product_rank={getattr(f, 'product_rank', '未知')}"
                         )
-                        stale_keys = [key for key, value in grouped_candidates.items() if value is existing]
-                        for stale_key in stale_keys:
-                            grouped_candidates.pop(stale_key, None)
-                    candidate_payload = {
-                        'fund': f,
-                        'fund_info': info,
-                        'heat_score': current_heat,
-                        'group_label': group_label,
-                        'theme_family_entries': group_entries,
-                    }
-                    for group_key in group_keys:
-                        grouped_candidates[group_key] = candidate_payload
                 else:
                     logger.info(
-                        f"主题去重跳过候选：{name}({code})，"
-                        f"{group_label} 已保留更优基金 {getattr(existing['fund'], 'fund_name', 'N/A')}({getattr(existing['fund'], 'fund_code', 'N/A')})"
+                        f"主题族去重跳过候选：{name}({code})，"
+                        f"{group_label} 已保留更优基金 "
+                        f"{getattr(existing['fund'], 'fund_name', 'N/A')}({getattr(existing['fund'], 'fund_code', 'N/A')})"
                     )
             else:
                 setattr(f, "theme_family_entries", group_entries)
@@ -437,6 +490,20 @@ def add_new_funds(
             setattr(candidate_fund, "theme_family_entries", candidate.get("theme_family_entries") or [])
             seen_candidate_codes.add(candidate_code)
             candidates.append(candidate_fund)
+
+        # 同主题对照清单：把被拦截的候选基金与持有基金按主题族对应展示
+        if theme_conflict_records:
+            logger.info("========== 同主题：候选基金 ↔ 已持有基金 对应清单 ==========")
+            for record in theme_conflict_records:
+                owner_text = "；".join(
+                    f"{owner['fund_name']}({owner['fund_code']})"
+                    for owner in record["owners"]
+                ) or "未知持有基金"
+                logger.info(
+                    f"  [{record['group_label']}] 候选 {record['candidate_name']}({record['candidate_code']})"
+                    f"  ← 已持有 {owner_text}"
+                )
+            logger.info("==========================================================")
 
         if not candidates:
             logger.info("候选基金为空：风向标基金均已持有或主题重复，退出新增流程")

@@ -269,3 +269,94 @@ def test_index_candidate_uses_highest_corr_theme_family_for_dedup(monkeypatch):
 
     assert result is True
     assert commit_calls == [("sub-001", "CAND_IDX", 2000.0)]
+
+
+def test_index_candidates_same_index_different_theme_keep_single(monkeypatch):
+    """两只指数基金跟踪同一指数、主主题不同时，只新增一只（同指数去重）。"""
+    holdings = []
+    candidates = [
+        SimpleNamespace(fund_code="IDX_A", fund_name="半导体指数A", fund_type="000", product_rank=1),
+        SimpleNamespace(fund_code="IDX_B", fund_name="电子指数B", fund_type="000", product_rank=2),
+    ]
+    fund_info_map = {
+        "IDX_A": _build_fund_info(
+            fund_name="半导体指数A",
+            fund_type="000",
+            index_code="930997",
+            theme_infos=[_build_theme(sec_code="BK000054", sec_name="半导体", isshow=True)],
+        ),
+        "IDX_B": _build_fund_info(
+            fund_name="电子指数B",
+            fund_type="000",
+            index_code="930997",
+            theme_infos=[_build_theme(sec_code="BK000053", sec_name="电子", isshow=True)],
+        ),
+    }
+
+    service_module, user, commit_calls = _setup_module(
+        monkeypatch,
+        holdings=holdings,
+        candidates=candidates,
+        fund_info_map=fund_info_map,
+    )
+    monkeypatch.setattr(
+        service_module,
+        "get_all_bk_theme_name_map_from_db",
+        lambda: {"BK000053": "电子", "BK000054": "半导体"},
+    )
+    monkeypatch.setattr(service_module, "get_latest_realtime_index_heat", lambda _user, index_code, cache=None: None)
+
+    result = service_module.add_new_funds(
+        user=user,
+        sub_account_name="风向标主题去重",
+        total_budget=100000.0,
+        amount=2000.0,
+        fund_num=3,
+    )
+
+    assert result is True
+    assert commit_calls == [("sub-001", "IDX_A", 2000.0)]
+
+
+def test_index_candidate_skipped_when_same_index_already_held(monkeypatch):
+    """持仓已跟踪某指数时，同指数的候选基金（主主题不同）不再新增。"""
+    holdings = [SimpleNamespace(fund_code="HOLD_IDX", asset_value=3000.0)]
+    candidates = [SimpleNamespace(fund_code="CAND_IDX", fund_name="电子指数", fund_type="000", product_rank=1)]
+    fund_info_map = {
+        "HOLD_IDX": _build_fund_info(
+            fund_name="已持有半导体指数",
+            fund_type="000",
+            index_code="930997",
+            theme_infos=[_build_theme(sec_code="BK000054", sec_name="半导体", isshow=True)],
+        ),
+        "CAND_IDX": _build_fund_info(
+            fund_name="电子指数",
+            fund_type="000",
+            index_code="930997",
+            theme_infos=[_build_theme(sec_code="BK000053", sec_name="电子", isshow=True)],
+        ),
+    }
+
+    service_module, user, commit_calls = _setup_module(
+        monkeypatch,
+        holdings=holdings,
+        candidates=candidates,
+        fund_info_map=fund_info_map,
+    )
+    monkeypatch.setattr(
+        service_module,
+        "get_all_bk_theme_name_map_from_db",
+        lambda: {"BK000053": "电子", "BK000054": "半导体"},
+    )
+    monkeypatch.setattr(service_module, "get_latest_realtime_index_heat", lambda _user, index_code, cache=None: None)
+
+    result = service_module.add_new_funds(
+        user=user,
+        sub_account_name="风向标主题去重",
+        total_budget=100000.0,
+        amount=2000.0,
+        fund_num=1,
+    )
+
+    assert result is True
+    assert commit_calls == []

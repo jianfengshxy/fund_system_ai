@@ -9,14 +9,6 @@ if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
 from src.common.logger import get_logger
-from src.common.constant import (
-    RS_FUND_TYPE_INDEX,
-    RS_FUND_TYPE_STOCK,
-    RS_FUND_TYPE_MIXED,
-    RS_SUB_FUND_TYPE_INDEX_EQUITY,
-    describe_rs_fund_type,
-    describe_rs_sub_fund_type,
-)
 import datetime
 from typing import Optional, List, Dict, Tuple
 
@@ -30,114 +22,26 @@ from src.service.公共服务.nav_gate_service import nav5_gate
 from src.service.公共服务.estimated_profit_service import calc_estimated_profit_rate
 from src.service.公共服务.risk_control_service import check_hqb_risk_allowed
 from src.service.公共服务.fund_theme_group_service import (
-    get_primary_theme as _shared_get_primary_theme,
-    get_theme_group_key_and_label,
+    get_theme_group_keys,
+    is_group_key_occupied,
+    register_group_candidate,
 )
 from src.service.公共服务.index_heat_service import (
     get_latest_realtime_index_heat,
-    get_index_main_net_inflow_filter_snapshot,
-    get_latest_realtime_index_main_net_inflow,
 )
 from src.service.公共服务.theme_heat_service import (
     get_latest_realtime_theme_heat,
-    get_latest_realtime_theme_flow,
-    get_theme_flow_filter_snapshot,
+)
+from src.service.公共服务.fund_flow_filter_service import (
+    FundFlowFilterCache,
+    check_fund_flow_filter,
+    resolve_market_signal_target,
 )
 
 logger = get_logger(__name__)
 
 HQB_NEW_POSITION_THRESHOLD = 20.0
-INDEX_HEAT_FILTER_MIN = 20.0
-INDEX_HEAT_FILTER_MAX = 100.0
-INDEX_MAIN_NET_INFLOW_MIN = 50_000_000.0
-INDEX_MAIN_NET_INFLOW_POSITIVE_DAYS_WINDOW = 10
-INDEX_MAIN_NET_INFLOW_MIN_POSITIVE_DAYS = 5
-INDEX_MAIN_NET_INFLOW_SUM_WINDOW = 3
-INDEX_MAIN_NET_INFLOW_SUM_MIN = 50_000_000.0
 
-# 黄金多利资金面过滤当前只支持：
-# 1. A 股权益指数基金（000001）
-# 2. 主动权益基金（001/002）通过 BK 主题口径过滤
-MARKET_HEAT_SUPPORTED_THEME_FUND_TYPES = frozenset({
-    RS_FUND_TYPE_STOCK,
-    RS_FUND_TYPE_MIXED,
-})
-MARKET_HEAT_SUPPORTED_INDEX_SUB_TYPES = frozenset({
-    RS_SUB_FUND_TYPE_INDEX_EQUITY,
-})
-
-
-def _get_primary_theme(fund_info) -> Optional[tuple]:
-    return _shared_get_primary_theme(fund_info)
-
-
-def _get_fund_type_code(fund_info) -> str:
-    return str(getattr(fund_info, "fund_type", "") or "").strip()
-
-
-def _get_fund_sub_type_code(fund_info) -> str:
-    return str(getattr(fund_info, "fund_sub_type", "") or "").strip()
-
-
-def _get_fund_type_label(fund_type: str) -> str:
-    return describe_rs_fund_type(fund_type)
-
-
-def _get_fund_sub_type_label(fund_sub_type: str) -> str:
-    return describe_rs_sub_fund_type(fund_sub_type)
-
-
-def _format_fund_type_summary(fund_info) -> str:
-    fund_type = _get_fund_type_code(fund_info)
-    fund_sub_type = _get_fund_sub_type_code(fund_info)
-    return (
-        f"fund_type={fund_type or '-'}({_get_fund_type_label(fund_type)}), "
-        f"fund_sub_type={fund_sub_type or '-'}({_get_fund_sub_type_label(fund_sub_type)})"
-    )
-
-
-def _resolve_market_signal_target(fund_info) -> tuple[Optional[Dict[str, str]], Optional[str]]:
-    if not fund_info:
-        return None, "基金信息为空"
-
-    fund_type = _get_fund_type_code(fund_info)
-    fund_sub_type = _get_fund_sub_type_code(fund_info)
-    index_code = str(getattr(fund_info, "index_code", "") or "").strip()
-
-    if fund_type == RS_FUND_TYPE_INDEX:
-        if not index_code:
-            return None, f"指数基金缺少 index_code，{_format_fund_type_summary(fund_info)}"
-        if fund_sub_type not in MARKET_HEAT_SUPPORTED_INDEX_SUB_TYPES:
-            return None, (
-                "指数子类型暂不支持黄金多利资金面过滤，"
-                f"{_format_fund_type_summary(fund_info)}，index_code={index_code}"
-            )
-        return {
-            "target_type": "index",
-            "target_code": index_code,
-            "target_label": index_code,
-        }, None
-
-    if fund_type in MARKET_HEAT_SUPPORTED_THEME_FUND_TYPES:
-        primary_theme = _get_primary_theme(fund_info)
-        if primary_theme:
-            theme_code = str(primary_theme[0] or "").strip()
-            theme_name = str(primary_theme[1] or "").strip()
-            if theme_code:
-                return {
-                    "target_type": "theme",
-                    "target_code": theme_code,
-                    "target_label": f"{theme_name or theme_code}({theme_code})" if theme_name else theme_code,
-                }, None
-        return None, f"主动权益基金缺少可用主题映射，{_format_fund_type_summary(fund_info)}"
-
-    return None, f"基金类型暂不支持黄金多利资金面过滤，{_format_fund_type_summary(fund_info)}"
-
-
-def _should_skip_market_heat_filter(reason: Optional[str]) -> bool:
-    if not reason:
-        return False
-    return "暂不支持黄金多利资金面过滤" in reason
 
 def increase_gold_funds(
     user: User,
@@ -219,9 +123,9 @@ def increase_gold_funds(
             fund_info_cache[fund_code] = get_all_fund_info(user, fund_code)
         return fund_info_cache[fund_code]
 
-    def _get_group_key_and_label(fund_info) -> tuple[Optional[str], Optional[str]]:
-        group_key, group_label = get_theme_group_key_and_label(fund_info)
-        return group_key, group_label
+    def _get_group_keys(fund_info) -> List[Tuple[str, str]]:
+        """返回该基金全部分组键（同主题键 + 指数基金的同指数键），用于一主题/一指数只保留一只。"""
+        return get_theme_group_keys(fund_info)
 
     def _resolve_buy_amount(
         *,
@@ -400,13 +304,11 @@ def increase_gold_funds(
     fund_metric_dict = {f_code: _get_asset_limit_metric(asset) for f_code, asset in asset_dict.items()}
     total_metric = sum(fund_metric_dict.values())
     pending_trade_cache: Dict[str, bool] = {}
-    index_heat_cache: Dict[str, Optional[float]] = {}
-    index_main_net_inflow_cache: Dict[str, Optional[float]] = {}
-    index_main_net_inflow_snapshot_cache: Dict[str, Dict] = {}
-    theme_heat_cache: Dict[str, Optional[float]] = {}
-    theme_flow_cache: Dict[str, Optional[float]] = {}
-    theme_flow_snapshot_cache: Dict[str, Dict] = {}
-    theme_detail_snapshot_cache: Dict[str, Dict] = {}
+    # 资金面过滤统一缓存；建仓候选热度复用同一份主题详情缓存，避免重复拉取
+    fund_flow_filter_cache = FundFlowFilterCache()
+    index_heat_cache: Dict[str, Optional[float]] = fund_flow_filter_cache.index_heat
+    theme_heat_cache: Dict[str, Optional[float]] = fund_flow_filter_cache.theme_heat
+    theme_detail_snapshot_cache: Dict[str, Dict] = fund_flow_filter_cache.theme_detail
 
     def _get_effective_fund_limit(fund_code: str) -> Optional[float]:
         if not fund_limit_enabled_by_hqb_ratio:
@@ -430,33 +332,6 @@ def increase_gold_funds(
             index_heat_cache[index_code] = None
             return None
 
-    def _get_latest_realtime_index_main_net_inflow(index_code: str) -> Optional[float]:
-        try:
-            return get_latest_realtime_index_main_net_inflow(
-                user,
-                index_code,
-                cache=index_main_net_inflow_cache,
-            )
-        except Exception as exc:
-            logger.warning(f"获取指数 {index_code} 实时主力净流入失败: {exc}")
-            index_main_net_inflow_cache[index_code] = None
-            return None
-
-    def _get_index_main_net_inflow_filter_snapshot(index_code: str) -> Optional[Dict]:
-        try:
-            return get_index_main_net_inflow_filter_snapshot(
-                user,
-                index_code,
-                cache=index_main_net_inflow_snapshot_cache,
-                positive_days_window=INDEX_MAIN_NET_INFLOW_POSITIVE_DAYS_WINDOW,
-                min_positive_days=INDEX_MAIN_NET_INFLOW_MIN_POSITIVE_DAYS,
-                inflow_sum_window=INDEX_MAIN_NET_INFLOW_SUM_WINDOW,
-            )
-        except Exception as exc:
-            logger.warning(f"获取指数 {index_code} 净流入趋势快照失败: {exc}")
-            index_main_net_inflow_snapshot_cache[index_code] = None
-            return None
-
     def _get_latest_realtime_theme_heat(theme_code: str) -> Optional[float]:
         try:
             return get_latest_realtime_theme_heat(
@@ -470,37 +345,8 @@ def increase_gold_funds(
             theme_heat_cache[theme_code] = None
             return None
 
-    def _get_latest_realtime_theme_flow(theme_code: str) -> Optional[float]:
-        try:
-            return get_latest_realtime_theme_flow(
-                user,
-                theme_code,
-                cache=theme_flow_cache,
-                snapshot_cache=theme_detail_snapshot_cache,
-            )
-        except Exception as exc:
-            logger.warning(f"获取主题 {theme_code} 实时净流入失败: {exc}")
-            theme_flow_cache[theme_code] = None
-            return None
-
-    def _get_theme_flow_filter_snapshot(theme_code: str) -> Optional[Dict]:
-        try:
-            return get_theme_flow_filter_snapshot(
-                theme_code,
-                user=user,
-                cache=theme_flow_snapshot_cache,
-                snapshot_cache=theme_detail_snapshot_cache,
-                positive_days_window=INDEX_MAIN_NET_INFLOW_POSITIVE_DAYS_WINDOW,
-                min_positive_days=INDEX_MAIN_NET_INFLOW_MIN_POSITIVE_DAYS,
-                inflow_sum_window=INDEX_MAIN_NET_INFLOW_SUM_WINDOW,
-            )
-        except Exception as exc:
-            logger.warning(f"获取主题 {theme_code} 净流入趋势快照失败: {exc}")
-            theme_flow_snapshot_cache[theme_code] = None
-            return None
-
     def _get_market_signal_target(fund_info) -> Optional[Dict[str, str]]:
-        target, _ = _resolve_market_signal_target(fund_info)
+        target, _ = resolve_market_signal_target(fund_info)
         return target
 
     def _get_candidate_heat_score(fund_info) -> Optional[float]:
@@ -515,12 +361,13 @@ def increase_gold_funds(
         fund_code = fund_item["fund_code"]
         fund_info = _get_cached_fund_info(fund_code)
         fund_name = getattr(fund_info, "fund_name", "") or _get_fund_name(fund_code)
-        group_key, group_label = _get_group_key_and_label(fund_info)
+        group_keys = _get_group_keys(fund_info)
+        group_label = group_keys[0][1] if group_keys else "未知分组"
         heat_score = _get_candidate_heat_score(fund_info)
         return {
             "fund_code": fund_code,
             "fund_name": fund_name,
-            "group_key": group_key,
+            "group_keys": [key for key, _ in group_keys],
             "group_label": group_label,
             "order_index": order_index,
             "heat_score": heat_score,
@@ -607,204 +454,14 @@ def increase_gold_funds(
     ) -> Tuple[bool, str]:
         if not _get_effective_index_heat_filter_enabled(fund_code):
             return True, "资金面过滤未开启"
-
-        if not fund_info:
-            logger.info(f"持仓基金 {fund_name}({fund_code}) 未获取到基金信息，资金面过滤放行（无数据）")
-            return True, "未获取到基金信息，放行"
-
-        target, target_skip_reason = _resolve_market_signal_target(fund_info)
-        if not target:
-            if _should_skip_market_heat_filter(target_skip_reason):
-                logger.info(
-                    f"持仓基金 {fund_name}({fund_code}) {buy_context} 资金面过滤【放行】："
-                    f"该基金不适用资金面判断，{target_skip_reason}"
-                )
-                return True, f"不适用资金面判断（{target_skip_reason}）"
-            logger.info(
-                f"持仓基金 {fund_name}({fund_code}) {buy_context} 资金面过滤【拦截】："
-                f"{target_skip_reason or '无有效指数/主题资金面目标'}"
-            )
-            return False, f"{target_skip_reason or '无有效指数/主题资金面目标'}"
-
-        target_type = target["target_type"]
-        target_code = target["target_code"]
-        target_label = target["target_label"]
-
-        if target_type == "index":
-            latest_heat_score = _get_latest_realtime_index_heat(target_code)
-            latest_flow = _get_latest_realtime_index_main_net_inflow(target_code)
-            inflow_snapshot = _get_index_main_net_inflow_filter_snapshot(target_code)
-            flow_label = "main_net_inflow"
-            trend_label = "主力净流入"
-        else:
-            latest_heat_score = _get_latest_realtime_theme_heat(target_code)
-            latest_flow = _get_latest_realtime_theme_flow(target_code)
-            inflow_snapshot = _get_theme_flow_filter_snapshot(target_code)
-            flow_label = "flow"
-            trend_label = "净流入"
-
-        if latest_flow is not None and latest_flow < INDEX_MAIN_NET_INFLOW_MIN:
-            logger.info(
-                f"持仓基金 {fund_name}({fund_code}) {buy_context} 资金面过滤【拦截】："
-                f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
-                f"{flow_label}={latest_flow:.2f} < {INDEX_MAIN_NET_INFLOW_MIN:.2f}"
-            )
-            return False, (
-                f"当日{trend_label}={latest_flow / 1e8:.2f}亿 < 阈值"
-                f"{INDEX_MAIN_NET_INFLOW_MIN / 1e8:.2f}亿（{target_code}）"
-            )
-
-        if target_type == "theme" and latest_flow is None:
-            logger.info(
-                f"持仓基金 {fund_name}({fund_code}) {buy_context} 资金面过滤【拦截】："
-                f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
-                f"{flow_label}=-，缺少当日净流入数据"
-            )
-            return False, f"缺少当日{trend_label}数据（{target_code}）"
-
-        if (
-            target_type == "theme"
-            and latest_flow is not None
-            and latest_flow >= INDEX_MAIN_NET_INFLOW_MIN
-            and not inflow_snapshot
-        ):
-            logger.info(
-                f"持仓基金 {fund_name}({fund_code}) {buy_context} 未通过净流入趋势过滤："
-                f"{target_type}_code={target_code}, {target_type}_label={target_label}，"
-                f"缺少历史净流入快照"
-            )
-            return False, f"缺少历史{trend_label}快照（{target_code}）"
-
-        if inflow_snapshot and latest_flow is not None and latest_flow >= INDEX_MAIN_NET_INFLOW_MIN:
-            positive_days_available = bool(inflow_snapshot.get("positive_days_available"))
-            positive_days_count = int(inflow_snapshot.get("positive_days_count") or 0)
-            positive_days_window = int(
-                inflow_snapshot.get("positive_days_window") or INDEX_MAIN_NET_INFLOW_POSITIVE_DAYS_WINDOW
-            )
-            min_positive_days = int(
-                inflow_snapshot.get("min_positive_days") or INDEX_MAIN_NET_INFLOW_MIN_POSITIVE_DAYS
-            )
-            if target_type == "theme" and not positive_days_available:
-                logger.info(
-                    f"持仓基金 {fund_name}({fund_code}) {buy_context} 未通过净流入趋势过滤："
-                    f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
-                    f"最近{positive_days_window}个交易日{trend_label}数据不足"
-                )
-                return False, f"最近{positive_days_window}日{trend_label}数据不足（{target_code}）"
-            if positive_days_available and positive_days_count < min_positive_days:
-                logger.info(
-                    f"持仓基金 {fund_name}({fund_code}) {buy_context} 未通过净流入趋势过滤："
-                    f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
-                    f"最近{positive_days_window}个交易日{trend_label}为正天数={positive_days_count} < {min_positive_days}"
-                )
-                return False, (
-                    f"最近{positive_days_window}日{trend_label}为正天数={positive_days_count}"
-                    f" < {min_positive_days}（{target_code}）"
-                )
-
-            inflow_sum_available = bool(inflow_snapshot.get("inflow_sum_available"))
-            recent_inflow_sum = inflow_snapshot.get("recent_inflow_sum")
-            inflow_sum_window = int(
-                inflow_snapshot.get("inflow_sum_window") or INDEX_MAIN_NET_INFLOW_SUM_WINDOW
-            )
-            if target_type == "theme" and not inflow_sum_available:
-                logger.info(
-                    f"持仓基金 {fund_name}({fund_code}) {buy_context} 未通过净流入趋势过滤："
-                    f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
-                    f"最近{inflow_sum_window}个交易日{trend_label}数据不足"
-                )
-                return False, f"最近{inflow_sum_window}日{trend_label}数据不足（{target_code}）"
-            if (
-                inflow_sum_available
-                and recent_inflow_sum is not None
-                and float(recent_inflow_sum) < INDEX_MAIN_NET_INFLOW_SUM_MIN
-            ):
-                logger.info(
-                    f"持仓基金 {fund_name}({fund_code}) {buy_context} 未通过净流入趋势过滤："
-                    f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
-                    f"最近{inflow_sum_window}个交易日{trend_label}合计="
-                    f"{float(recent_inflow_sum):.2f} < {INDEX_MAIN_NET_INFLOW_SUM_MIN:.2f}"
-                )
-                return False, (
-                    f"最近{inflow_sum_window}日{trend_label}合计={float(recent_inflow_sum) / 1e8:.2f}亿"
-                    f" < {INDEX_MAIN_NET_INFLOW_SUM_MIN / 1e8:.2f}亿（{target_code}）"
-                )
-
-        if latest_heat_score is None:
-            if latest_flow is not None and latest_flow >= INDEX_MAIN_NET_INFLOW_MIN:
-                trend_parts = []
-                if inflow_snapshot and inflow_snapshot.get("positive_days_available"):
-                    trend_parts.append(
-                        f"最近{inflow_snapshot['positive_days_window']}日正流入天数="
-                        f"{inflow_snapshot['positive_days_count']}"
-                    )
-                if inflow_snapshot and inflow_snapshot.get("inflow_sum_available"):
-                    trend_parts.append(
-                        f"最近{inflow_snapshot['inflow_sum_window']}日净流入合计="
-                        f"{float(inflow_snapshot['recent_inflow_sum']):.2f}"
-                    )
-                trend_suffix = f", {', '.join(trend_parts)}" if trend_parts else ""
-                logger.info(
-                    f"持仓基金 {fund_name}({fund_code}) {buy_context} 通过净流入风控放行："
-                    f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
-                    f"{flow_label}={latest_flow:.2f}, "
-                    f"heat_score=-{trend_suffix}"
-                )
-                return True, f"热度缺失但当日{trend_label}达标，放行"
-
-            logger.info(
-                f"持仓基金 {fund_name}({fund_code}) 对应{target_type} {target_label} 当前无资金热度值，"
-                f"且{trend_label}也为空，资金面过滤【放行】（无数据可判）"
-            )
-            return True, "热度与净流入均无数据，放行"
-
-        if INDEX_HEAT_FILTER_MIN <= latest_heat_score <= INDEX_HEAT_FILTER_MAX:
-            trend_parts = []
-            if inflow_snapshot and inflow_snapshot.get("positive_days_available"):
-                trend_parts.append(
-                    f"最近{inflow_snapshot['positive_days_window']}日正流入天数="
-                    f"{inflow_snapshot['positive_days_count']}"
-                )
-            if inflow_snapshot and inflow_snapshot.get("inflow_sum_available"):
-                trend_parts.append(
-                    f"最近{inflow_snapshot['inflow_sum_window']}日净流入合计="
-                    f"{float(inflow_snapshot['recent_inflow_sum']):.2f}"
-                )
-            trend_suffix = f", {', '.join(trend_parts)}" if trend_parts else ""
-            logger.info(
-                f"持仓基金 {fund_name}({fund_code}) {buy_context} 通过资金热度过滤："
-                f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
-                f"heat_score={latest_heat_score:.2f}, {flow_label}={latest_flow:.2f}"
-                if latest_flow is not None
-                else f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
-                     f"heat_score={latest_heat_score:.2f}, {flow_label}=-"
-            )
-            if trend_suffix:
-                logger.info(
-                    f"持仓基金 {fund_name}({fund_code}) {buy_context} 净流入趋势确认："
-                    f"{target_type}_code={target_code}, {target_type}_label={target_label}{trend_suffix}"
-                )
-            return True, (
-                f"热度={latest_heat_score:.2f} 在 "
-                f"[{INDEX_HEAT_FILTER_MIN:.0f}, {INDEX_HEAT_FILTER_MAX:.0f}] 内，"
-                f"当日{trend_label}达标"
-            )
-
-        logger.info(
-            f"持仓基金 {fund_name}({fund_code}) {buy_context} 资金面过滤【拦截】："
-            f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
-            f"heat_score={latest_heat_score:.2f}, {flow_label}={latest_flow:.2f}, "
-            f"要求范围=[{INDEX_HEAT_FILTER_MIN:.0f}, {INDEX_HEAT_FILTER_MAX:.0f}]"
-            if latest_flow is not None
-            else
-            f"持仓基金 {fund_name}({fund_code}) {buy_context} 资金面过滤【拦截】："
-            f"{target_type}_code={target_code}, {target_type}_label={target_label}, "
-            f"heat_score={latest_heat_score:.2f}, {flow_label}=-, "
-            f"要求范围=[{INDEX_HEAT_FILTER_MIN:.0f}, {INDEX_HEAT_FILTER_MAX:.0f}]"
-        )
-        return False, (
-            f"热度={latest_heat_score:.2f} 不在 "
-            f"[{INDEX_HEAT_FILTER_MIN:.0f}, {INDEX_HEAT_FILTER_MAX:.0f}] 内（{target_code}）"
+        # 具体三层净流入 + 资金热度判定统一由公共服务实现，与加仓风向标保持同一口径
+        return check_fund_flow_filter(
+            user,
+            fund_info,
+            cache=fund_flow_filter_cache,
+            context=buy_context,
+            fund_code=fund_code,
+            fund_name=fund_name,
         )
 
     logger.info(
@@ -885,23 +542,28 @@ def increase_gold_funds(
     occupied_group_keys = set()
     for f_code in asset_dict.keys():
         fund_info = _get_cached_fund_info(f_code)
-        group_key, _ = _get_group_key_and_label(fund_info)
-        if group_key:
+        for group_key, _ in _get_group_keys(fund_info):
             occupied_group_keys.add(group_key)
     blocked_group_by_pending_trade: Dict[str, Dict[str, str]] = {}
     for f_code, asset in asset_dict.items():
         if not _has_pending_trade(f_code):
             continue
         fund_info = _get_cached_fund_info(f_code)
-        group_key, group_label = _get_group_key_and_label(fund_info)
-        if not group_key:
+        group_keys = _get_group_keys(fund_info)
+        if not group_keys:
             continue
-        blocked_group_by_pending_trade[group_key] = {
-            "fund_code": f_code,
-            "fund_name": getattr(asset, "fund_name", "") or _get_fund_name(f_code),
-            "group_label": group_label or "未知分组",
-        }
+        group_label = group_keys[0][1]
+        for group_key, _ in group_keys:
+            blocked_group_by_pending_trade[group_key] = {
+                "fund_code": f_code,
+                "fund_name": getattr(asset, "fund_name", "") or _get_fund_name(f_code),
+                "group_label": group_label,
+            }
+    logged_blocked_codes = set()
     for blocked in blocked_group_by_pending_trade.values():
+        if blocked["fund_code"] in logged_blocked_codes:
+            continue
+        logged_blocked_codes.add(blocked["fund_code"])
         logger.info(
             f"[主题守卫] {blocked['group_label']} 存在在途基金 "
             f"{blocked['fund_name']}({blocked['fund_code']})，本轮禁止买入同主题其他基金"
@@ -915,7 +577,9 @@ def increase_gold_funds(
         f_amt = fund_item["init_amount"]
         fund_info = _get_cached_fund_info(f_code)
         f_name = getattr(fund_info, "fund_name", "") or _get_fund_name(f_code)
-        group_key, group_label = _get_group_key_and_label(fund_info)
+        group_keys = _get_group_keys(fund_info)
+        group_label = group_keys[0][1] if group_keys else "未知分组"
+        group_keys_flat = [key for key, _ in group_keys]
 
         current_fund_metric = fund_metric_dict.get(f_code, 0.0)
         fund_limit = _get_effective_fund_limit(f_code)
@@ -923,7 +587,7 @@ def increase_gold_funds(
             logger.info(f"基金 {f_name}({f_code}) 当前资产值 {current_fund_metric:.2f} 已达到单基金上限 {fund_limit:.2f}，跳过初始化建仓")
             continue
 
-        if group_key and group_key in occupied_group_keys:
+        if group_keys_flat and is_group_key_occupied(occupied_group_keys, group_keys_flat):
             logger.info(f"[同类跳过] 初始化建仓 {f_name}({f_code}) 属于 {group_label}，当前组合已存在同主题代表，跳过新仓")
             continue
 
@@ -939,12 +603,17 @@ def increase_gold_funds(
             continue
 
         candidate = _build_init_candidate(fund_item, idx)
-        if not group_key:
+        if not group_keys_flat:
             init_representative_candidates[f"__nogroup__:{f_code}"] = candidate
             continue
 
-        existing = init_representative_candidates.get(group_key)
-        if existing is None or _should_replace_init_theme_candidate(candidate, existing):
+        registered, existing = register_group_candidate(
+            init_representative_candidates,
+            group_keys_flat,
+            candidate,
+            _should_replace_init_theme_candidate,
+        )
+        if registered:
             if existing is not None:
                 logger.info(
                     f"[同主题初始化优先] {candidate['group_label']} 过滤完成后改为保留 "
@@ -952,24 +621,33 @@ def increase_gold_funds(
                     f"{existing['fund_name']}({existing['fund_code']})，"
                     f"heat_score={candidate['heat_score'] if candidate['heat_score'] is not None else '-'}"
                 )
-            init_representative_candidates[group_key] = candidate
         else:
             logger.info(
                 f"[同类跳过] 初始化建仓 {candidate['fund_name']}({candidate['fund_code']}) 属于 {candidate['group_label']}，"
                 f"过滤完成后热度不高于 {existing['fund_name']}({existing['fund_code']})，跳过"
             )
 
+    logged_init_codes = set()
     for candidate in init_representative_candidates.values():
+        if candidate["fund_code"] in logged_init_codes:
+            continue
+        logged_init_codes.add(candidate["fund_code"])
         logger.info(
             f"[同主题初始化优先] {candidate['group_label'] or '无主题'} 当前仅保留 "
             f"{candidate['fund_name']}({candidate['fund_code']}) 作为新仓代表，"
             f"heat_score={candidate['heat_score'] if candidate['heat_score'] is not None else '-'}"
         )
 
-    selected_init_candidates = sorted(
+    selected_init_candidates = []
+    selected_init_codes = set()
+    for candidate in sorted(
         init_representative_candidates.values(),
         key=lambda item: int(item.get("order_index", 10**9)),
-    )
+    ):
+        if candidate["fund_code"] in selected_init_codes:
+            continue
+        selected_init_codes.add(candidate["fund_code"])
+        selected_init_candidates.append(candidate)
     for candidate in selected_init_candidates:
         f_code = candidate["fund_code"]
         fund_item = normalized_fund_map.get(f_code)
@@ -977,12 +655,12 @@ def increase_gold_funds(
             continue
         f_amt = fund_item["init_amount"]
         f_name = candidate["fund_name"]
-        group_key = candidate["group_key"]
+        group_keys = candidate.get("group_keys") or []
 
         if not _can_submit_buy(f_code, f_name, f_amt):
             continue
 
-        if group_key:
+        for group_key in group_keys:
             occupied_group_keys.add(group_key)
         logger.info(f"基金 {f_name}({f_code}) 未持有，执行初始化建仓，准备下单金额: {f_amt}")
         res = commit_order(user, sub_account_no, f_code, f_amt)
@@ -999,8 +677,14 @@ def increase_gold_funds(
     for order_index, (f_code, asset) in enumerate(asset_dict.items()):
         fund_info = _get_cached_fund_info(f_code)
         f_name = getattr(asset, "fund_name", "") or _get_fund_name(f_code)
-        group_key, group_label = _get_group_key_and_label(fund_info)
-        blocked_group = blocked_group_by_pending_trade.get(group_key) if group_key else None
+        group_keys = _get_group_keys(fund_info)
+        group_label = group_keys[0][1] if group_keys else "未知分组"
+        group_keys_flat = [key for key, _ in group_keys]
+        blocked_group = None
+        for group_key in group_keys_flat:
+            if group_key in blocked_group_by_pending_trade:
+                blocked_group = blocked_group_by_pending_trade[group_key]
+                break
         if blocked_group and blocked_group["fund_code"] != f_code:
             logger.info(
                 f"[主题守卫] 持仓基金 {f_name}({f_code}) 属于 {group_label}，"
@@ -1094,7 +778,7 @@ def increase_gold_funds(
             candidate = {
                 "fund_code": f_code,
                 "fund_name": f_name,
-                "group_key": group_key,
+                "group_keys": group_keys_flat,
                 "group_label": group_label,
                 "order_index": order_index,
                 "heat_score": _get_candidate_heat_score(fund_info),
@@ -1105,15 +789,19 @@ def increase_gold_funds(
                 "buy_reason": buy_reason,
                 "base_amt": base_amt,
             }
-            if not group_key:
+            if not group_keys_flat:
                 increase_direct_candidates.append(candidate)
                 continue
 
-            existing = increase_representative_candidates.get(group_key)
-            if existing is None or _should_replace_increase_theme_candidate(candidate, existing):
+            registered, existing = register_group_candidate(
+                increase_representative_candidates,
+                group_keys_flat,
+                candidate,
+                _should_replace_increase_theme_candidate,
+            )
+            if registered:
                 if existing is not None:
                     candidate_post_add_profit_rate = _get_post_add_estimated_profit_rate(candidate)
-                    existing_post_add_profit_rate = _get_post_add_estimated_profit_rate(existing)
                     logger.info(
                         f"[同类优先] {group_label} 过滤完成后改为保留 "
                         f"{candidate['fund_name']}({candidate['fund_code']})，替换 "
@@ -1121,7 +809,6 @@ def increase_gold_funds(
                         f"post_add_estimated_profit_rate="
                         f"{candidate_post_add_profit_rate if candidate_post_add_profit_rate is not None else '-'}"
                     )
-                increase_representative_candidates[group_key] = candidate
             else:
                 existing_post_add_profit_rate = _get_post_add_estimated_profit_rate(existing)
                 logger.info(
@@ -1149,7 +836,11 @@ def increase_gold_funds(
                 estimated_profit_rate=estimated_profit_rate,
             )
 
+    logged_increase_codes = set()
     for candidate in increase_representative_candidates.values():
+        if candidate["fund_code"] in logged_increase_codes:
+            continue
+        logged_increase_codes.add(candidate["fund_code"])
         post_add_profit_rate = _get_post_add_estimated_profit_rate(candidate)
         logger.info(
             f"[同类优先] {candidate['group_label']} 当前仅保留 "
@@ -1159,8 +850,15 @@ def increase_gold_funds(
             f"buy_amount={candidate['buy_amount']:.2f}"
         )
 
+    representative_candidates = []
+    representative_codes = set()
+    for candidate in increase_representative_candidates.values():
+        if candidate["fund_code"] in representative_codes:
+            continue
+        representative_codes.add(candidate["fund_code"])
+        representative_candidates.append(candidate)
     selected_increase_candidates = sorted(
-        increase_direct_candidates + list(increase_representative_candidates.values()),
+        increase_direct_candidates + representative_candidates,
         key=lambda item: int(item.get("order_index", 10**9)),
     )
     for candidate in selected_increase_candidates:

@@ -403,7 +403,8 @@ def test_service_increase_gold_funds_skips_single_fund_limit_when_hqb_ratio_is_h
             max_purchase=5000.0,
         ),
     )
-    monkeypatch.setattr(service_module, "get_theme_group_key_and_label", lambda fund_info: (None, None))
+    monkeypatch.setattr(service_module, "nav5_gate", lambda *args, **kwargs: True)
+    monkeypatch.setattr(service_module, "get_theme_group_keys", lambda fund_info: [])
     monkeypatch.setattr(
         service_module,
         "calc_estimated_profit_rate",
@@ -464,7 +465,8 @@ def test_service_increase_gold_funds_enforces_single_fund_limit_when_hqb_ratio_i
             max_purchase=5000.0,
         ),
     )
-    monkeypatch.setattr(service_module, "get_theme_group_key_and_label", lambda fund_info: (None, None))
+    monkeypatch.setattr(service_module, "nav5_gate", lambda *args, **kwargs: True)
+    monkeypatch.setattr(service_module, "get_theme_group_keys", lambda fund_info: [])
     monkeypatch.setattr(
         service_module,
         "calc_estimated_profit_rate",

@@ -61,6 +61,8 @@ def _setup_module(monkeypatch, *, assets, wind_vane_funds, fund_info_map):
     monkeypatch.setattr(service_module, "get_all_fund_info", lambda _user, fund_code: fund_info_map.get(fund_code))
     monkeypatch.setattr(service_module, "calc_estimated_change", lambda fi: (fi.estimated_change_test, "估值测试"))
     monkeypatch.setattr(service_module, "nav5_gate", lambda *args, **kwargs: True)
+    # 本文件聚焦同主题/同指数去重优先级，资金面过滤单独由其它用例覆盖，这里统一放行
+    monkeypatch.setattr(service_module, "check_fund_flow_filter", lambda *args, **kwargs: (True, "测试放行"))
     monkeypatch.setattr(service_module, "get_fund_growth_rate", lambda fi, period: (None, 20, 100))
     monkeypatch.setattr(service_module, "has_buy_submission_on_dates", lambda *args, **kwargs: False)
     monkeypatch.setattr(

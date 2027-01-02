@@ -28,7 +28,12 @@ from src.service.公共服务.trade_guard_service import has_buy_submission_on_d
 from src.service.公共服务.estimated_profit_service import calc_estimated_change, calc_estimated_profit_rate
 from src.service.公共服务.fund_theme_group_service import (
     get_primary_theme as _shared_get_primary_theme,
-    get_theme_group_key_and_label,
+    get_theme_group_keys,
+    register_group_candidate,
+)
+from src.service.公共服务.fund_flow_filter_service import (
+    FundFlowFilterCache,
+    check_fund_flow_filter,
 )
 # 新增导入 get_user_all_info
 from src.service.用户管理.用户信息 import get_user_all_info
@@ -47,8 +52,21 @@ def _get_primary_theme(fund_info):
     return _shared_get_primary_theme(fund_info)
 
 
-def _get_group_key_and_label(fund_info) -> tuple[Optional[str], str]:
-    return get_theme_group_key_and_label(fund_info)
+def _get_group_keys(fund_info) -> list:
+    return get_theme_group_keys(fund_info)
+
+
+def _is_better_candidate(current: dict, existing: dict) -> bool:
+    """判断 current 是否应替换 existing 作为同分组代表（与黄金多利同口径）。"""
+    if current["post_add_profit_rate"] > existing["post_add_profit_rate"]:
+        return True
+    if not math.isclose(current["post_add_profit_rate"], existing["post_add_profit_rate"], rel_tol=1e-9, abs_tol=1e-9):
+        return False
+    if current["estimated_profit_rate"] > existing["estimated_profit_rate"]:
+        return True
+    if not math.isclose(current["estimated_profit_rate"], existing["estimated_profit_rate"], rel_tol=1e-9, abs_tol=1e-9):
+        return False
+    return current["asset_value"] < existing["asset_value"]
 
 
 def _calc_post_add_profit_rate(current_asset_value: float, estimated_profit_rate: float, buy_amount: float) -> float:
@@ -109,6 +127,7 @@ def increase_funds(user: User, sub_account_name: str, total_budget: float, amoun
     logger.info(f"[买入金额] 单只基础买入金额={base_amount} 元(是新增金额的2倍)")
     buy_amount = base_amount
     fund_info_cache: Dict[str, Optional[object]] = {}
+    fund_flow_filter_cache = FundFlowFilterCache()
 
     def _get_cached_fund_info(fund_code: str):
         if not fund_code:
@@ -165,14 +184,28 @@ def increase_funds(user: User, sub_account_name: str, total_budget: float, amoun
             logger.info(f"[跳过] {fi.fund_name}({fund_code}) | 原因: 回撤不达标 estimated_profit_rate={estimated_profit_rate:.2f}%（阈值<-1.00%，current={current_profit_rate:.2f}%, change={estimated_change:.2f}%, {label_est}）")
             continue
 
+        # 资金面过滤：当日/近3日/近10日主力净流入 + 资金热度（口径与黄金多利一致）
+        flow_ok, flow_reason = check_fund_flow_filter(
+            user,
+            fi,
+            cache=fund_flow_filter_cache,
+            context="加仓风向标",
+            fund_code=fund_code,
+            fund_name=fi.fund_name,
+        )
+        if not flow_ok:
+            logger.info(f"[跳过] {fi.fund_name}({fund_code}) | 原因: 资金面过滤未通过 -> {flow_reason}")
+            continue
+
         in_wind_vane = (fi.fund_type != '000' and fund_code in wind_vane_codes) or (fi.fund_type == '000' and fi.index_code in wind_vane_indices)
         current_asset_value = _safe_float(getattr(asset, "asset_value", 0.0), 0.0)
-        group_key, group_label = _get_group_key_and_label(fi)
+        group_keys = _get_group_keys(fi)
+        group_label = group_keys[0][1] if group_keys else "未知分组"
         post_add_profit_rate = _calc_post_add_profit_rate(current_asset_value, estimated_profit_rate, buy_amount)
-        enriched.append((asset, fi, in_wind_vane, estimated_profit_rate, group_key, group_label, post_add_profit_rate))
+        enriched.append((asset, fi, in_wind_vane, estimated_profit_rate, group_keys, group_label, post_add_profit_rate))
 
-        if group_key:
-            candidate = group_best_candidates.get(group_key)
+        if group_keys:
+            keys = [key for key, _ in group_keys]
             current_candidate = {
                 "fund_code": fund_code,
                 "fund_name": fi.fund_name,
@@ -182,23 +215,14 @@ def increase_funds(user: User, sub_account_name: str, total_budget: float, amoun
                 "asset_value": current_asset_value,
                 "in_wind_vane": in_wind_vane,
             }
-            if (
-                candidate is None
-                or current_candidate["post_add_profit_rate"] > candidate["post_add_profit_rate"]
-                or (
-                    math.isclose(current_candidate["post_add_profit_rate"], candidate["post_add_profit_rate"], rel_tol=1e-9, abs_tol=1e-9)
-                    and current_candidate["estimated_profit_rate"] > candidate["estimated_profit_rate"]
-                )
-                or (
-                    math.isclose(current_candidate["post_add_profit_rate"], candidate["post_add_profit_rate"], rel_tol=1e-9, abs_tol=1e-9)
-                    and math.isclose(current_candidate["estimated_profit_rate"], candidate["estimated_profit_rate"], rel_tol=1e-9, abs_tol=1e-9)
-                    and current_candidate["asset_value"] < candidate["asset_value"]
-                )
-            ):
-                group_best_candidates[group_key] = current_candidate
+            register_group_candidate(group_best_candidates, keys, current_candidate, _is_better_candidate)
 
     # 关键：风向标在前；组内按 estimated_profit_rate 升序（跌幅越大越优先）
+    logged_represented_codes = set()
     for candidate in group_best_candidates.values():
+        if candidate["fund_code"] in logged_represented_codes:
+            continue
+        logged_represented_codes.add(candidate["fund_code"])
         logger.info(
             f"[同类优先] {candidate['group_label']} 仅保留 {candidate['fund_name']}({candidate['fund_code']}) "
             f"作为当前加仓代表，post_add_profit_rate={candidate['post_add_profit_rate']:.4f}%, "
@@ -220,7 +244,7 @@ def increase_funds(user: User, sub_account_name: str, total_budget: float, amoun
     logger.info(f"[组合资产] 当前组合总资产={current_total_asset:.2f} | 总预算={total_budget:.2f}")
 
     # 加仓流程中风向标路径的判定替换
-    for asset, fi, in_wind_vane, estimated_profit_rate, group_key, group_label, post_add_profit_rate in enriched:
+    for asset, fi, in_wind_vane, estimated_profit_rate, group_keys, group_label, post_add_profit_rate in enriched:
         if orders_made >= fund_num:
             logger.info(f"已达本次下单上限 {fund_num} 笔，提前结束")
             break
@@ -228,9 +252,15 @@ def increase_funds(user: User, sub_account_name: str, total_budget: float, amoun
         fund_code = asset.fund_code
         fund_name = fi.fund_name
 
-        if group_key:
-            best_candidate = group_best_candidates.get(group_key)
-            if best_candidate and best_candidate["fund_code"] != fund_code:
+        if group_keys:
+            keys = [key for key, _ in group_keys]
+            best_candidate = None
+            for key in keys:
+                candidate = group_best_candidates.get(key)
+                if candidate and candidate["fund_code"] != fund_code:
+                    best_candidate = candidate
+                    break
+            if best_candidate:
                 logger.info(
                     f"[同类跳过] {fund_name}({fund_code}) | {group_label} | "
                     f"post_add_profit_rate={post_add_profit_rate:.4f}%，当前优先处理 "
@@ -414,8 +444,8 @@ if __name__ == "__main__":
         user = DEFAULT_USER
         # user = get_user_all_info("13500819290","guojing1985")
         # 执行加仓操作
-        # increase_funds(user, "飞龙在天",1000000.0, None, 'non_index')  # 使用 DEFAULT_USER，并假设参数合适
-        increase_funds(user, "马丁格尔plus",1000000.0, None, 'index')  # 使用 DEFAULT_USER，并假设参数合适
+        increase_funds(user, "飞龙在天",1000000.0, None, 'non_index')  # 使用 DEFAULT_USER，并假设参数合适
+        # increase_funds(user, "马丁格尔plus",1000000.0, None, 'index')  # 使用 DEFAULT_USER，并假设参数合适
         logging.info(f"用户 {user.customer_name} 加仓操作完成")
     except Exception as e:
         logging.error(f"测试用户处理失败：{str(e)}")

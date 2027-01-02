@@ -17,6 +17,7 @@ def _setup_common_monkeypatch(
     inflow_snapshot=None,
 ):
     from src.service.黄金多利组合算法 import 黄金多利加仓 as service_module
+    from src.service.公共服务 import fund_flow_filter_service
 
     commit_calls = []
     if inflow_snapshot is None:
@@ -47,16 +48,21 @@ def _setup_common_monkeypatch(
         "get_latest_realtime_index_heat",
         lambda user, index_code, cache=None, range_type="w": latest_heat_score,
     )
+    # 资金面过滤取数已收口到公共服务，需在公共服务模块内打桩
     monkeypatch.setattr(
-        service_module,
+        fund_flow_filter_service,
+        "get_latest_realtime_index_heat",
+        lambda user, index_code, cache=None: latest_heat_score,
+    )
+    monkeypatch.setattr(
+        fund_flow_filter_service,
         "get_latest_realtime_index_main_net_inflow",
         lambda user, index_code, cache=None: latest_main_net_inflow,
     )
     monkeypatch.setattr(
-        service_module,
+        fund_flow_filter_service,
         "get_index_main_net_inflow_filter_snapshot",
-        lambda user, index_code, cache=None, positive_days_window=10, min_positive_days=5, inflow_sum_window=3:
-        inflow_snapshot,
+        lambda user, index_code, cache=None, **kwargs: inflow_snapshot,
     )
     monkeypatch.setattr(
         service_module,
@@ -209,6 +215,8 @@ def test_index_fund_heat_ge_20_allows_normal_increase(monkeypatch):
 
 def test_non_index_fund_uses_theme_gate(monkeypatch):
     """主动权益基金不走指数热度口径，而走 BK 主题口径：主题热度/净流入达标即放行。"""
+    from src.service.公共服务 import fund_flow_filter_service
+
     service_module, commit_calls = _setup_common_monkeypatch(
         monkeypatch,
         asset=_build_asset(fund_code="110001", fund_name="主动基金"),
@@ -227,12 +235,17 @@ def test_non_index_fund_uses_theme_gate(monkeypatch):
         lambda user, theme_code, **kwargs: 50.0,
     )
     monkeypatch.setattr(
-        service_module,
+        fund_flow_filter_service,
+        "get_latest_realtime_theme_heat",
+        lambda user, theme_code, **kwargs: 50.0,
+    )
+    monkeypatch.setattr(
+        fund_flow_filter_service,
         "get_latest_realtime_theme_flow",
         lambda user, theme_code, **kwargs: 100_000_000.0,
     )
     monkeypatch.setattr(
-        service_module,
+        fund_flow_filter_service,
         "get_theme_flow_filter_snapshot",
         lambda theme_code, **kwargs: {
             "positive_days_window": 10,

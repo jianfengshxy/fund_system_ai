@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -23,6 +24,15 @@ from src.service.资产管理.get_fund_asset_detail import get_sub_account_asset
 from src.service.公共服务.estimated_profit_service import calc_estimated_change
 
 logger = get_logger(__name__)
+
+
+class FieldValidationError(ValueError):
+    """带字段名的入参校验错误，便于前端把错误定位到具体表单项下方展示。"""
+
+    def __init__(self, message: str, field: str | None = None) -> None:
+        super().__init__(message)
+        self.field = field
+
 
 _executor = ThreadPoolExecutor(max_workers=8)
 _cache: dict[str, tuple[float, object]] = {}
@@ -192,10 +202,23 @@ def _get_latest_index_snapshot(index_code: str | None = None, fund_code: str | N
     return snapshot
 
 
+# 阿里云 FC 触发器命名规则：以英文字母开头，仅含字母/数字/下划线/短划线，长度 1~128。
+_FC_TRIGGER_NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,127}$")
+
+
+def _validate_fc_trigger_name(name: str) -> None:
+    """校验名称是否符合阿里云 FC 触发器命名规则，不符合则抛出可读错误（前端在任务名下方红字提示）。"""
+    if not _FC_TRIGGER_NAME_PATTERN.match(name):
+        raise FieldValidationError(
+            f"任务名「{name}」不符合阿里云 FC 触发器命名规则：只能包含英文字母、数字、下划线(_)和短划线(-)，"
+            "必须以英文字母开头，长度不超过 128 个字符，不支持中文、空格及其它特殊字符",
+            field="task_name",
+        )
+
+
 def _validate_scheduled_task_payload(data: Any, partial: bool = False) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("请求体必须为 JSON 对象")
-
     required_fields = ["task_name", "cron_expression", "policy", "handler"]
     if not partial:
         missing = [field for field in required_fields if not str(data.get(field, "")).strip()]
@@ -238,6 +261,9 @@ def _validate_scheduled_task_payload(data: Any, partial: bool = False) -> dict[s
             if parsed < 0:
                 raise ValueError("字段 `display_priority` 不能小于 0")
             normalized[key] = parsed
+
+    if "task_name" in normalized:
+        _validate_fc_trigger_name(normalized["task_name"])
 
     if "cron_expression" in normalized:
         compute_next_run(normalized["cron_expression"])
@@ -659,7 +685,7 @@ def handler(event, _context):
             task_payload = _validate_scheduled_task_payload(body, partial=False)
             existing = scheduler.repository.get_task_by_name(str(task_payload.get("task_name") or "").strip())
             if existing and not existing.get("is_deleted"):
-                raise ValueError("任务名已存在，请更换 task_name 或编辑已有任务")
+                raise FieldValidationError("任务名已存在，请更换任务名或编辑已有任务", field="task_name")
             function_name = str(task_payload.get("policy") or "").strip()
             trigger_name = str(task_payload.get("task_name") or "").strip()
             cron_expression = str(task_payload.get("cron_expression") or "").strip()
@@ -669,18 +695,22 @@ def handler(event, _context):
             client = FcOpenApiClient()
             try:
                 client.get_trigger(function_name, trigger_name)
-                raise ValueError("FC 触发器已存在（同名 triggerName），请改名或先删除 FC 侧触发器")
-            except ValueError:
+                raise FieldValidationError("FC 触发器已存在（同名 triggerName），请改名或先删除 FC 侧触发器", field="task_name")
+            except FieldValidationError:
                 raise
             except Exception:
                 pass
-            client.create_timer_trigger(
-                function_name=function_name,
-                trigger_name=trigger_name,
-                cron_expression=cron_expression,
-                payload=payload,
-                enable=enable,
-            )
+            try:
+                client.create_timer_trigger(
+                    function_name=function_name,
+                    trigger_name=trigger_name,
+                    cron_expression=cron_expression,
+                    payload=payload,
+                    enable=enable,
+                )
+            except Exception as exc:
+                # FC 侧对触发器名校验失败时，定位到「任务名」字段提示
+                raise FieldValidationError(f"FC 创建触发器失败：{exc}", field="task_name") from exc
 
             created = None
             try:
@@ -773,7 +803,7 @@ def handler(event, _context):
                     allow_create=not enable_toggle_only,
                 )
             except Exception as exc:
-                raise ValueError(f"FC 更新触发器失败，数据库未变更: {exc}")
+                raise FieldValidationError(f"FC 更新触发器失败，数据库未变更: {exc}", field="task_name") from exc
 
             updated = None
             try:
@@ -850,7 +880,11 @@ def handler(event, _context):
                 return _json_response(404, {"error": "未找到基金信息"})
             return _json_response(200, detail)
     except ValueError as exc:
-        return _json_response(400, {"error": str(exc), "path": path, "method": method})
+        payload = {"error": str(exc), "path": path, "method": method}
+        field = getattr(exc, "field", None)
+        if field:
+            payload["field"] = field
+        return _json_response(400, payload)
     except Exception as exc:
         return _json_response(500, {"error": str(exc), "path": path, "method": method})
 

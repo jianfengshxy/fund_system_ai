@@ -66,6 +66,7 @@ def _setup_common_monkeypatch(
     theme_snapshot_map=None,
 ):
     from src.service.黄金多利组合算法 import 黄金多利加仓 as service_module
+    from src.service.公共服务 import fund_flow_filter_service
 
     commit_calls = []
     theme_heat_map = theme_heat_map or {}
@@ -92,13 +93,19 @@ def _setup_common_monkeypatch(
         "get_latest_realtime_theme_heat",
         lambda user, theme_code, cache=None, snapshot_cache=None: theme_heat_map.get(theme_code),
     )
+    # 资金面过滤取数已收口到公共服务，需在公共服务模块内打桩
     monkeypatch.setattr(
-        service_module,
+        fund_flow_filter_service,
+        "get_latest_realtime_theme_heat",
+        lambda user, theme_code, cache=None, snapshot_cache=None: theme_heat_map.get(theme_code),
+    )
+    monkeypatch.setattr(
+        fund_flow_filter_service,
         "get_latest_realtime_theme_flow",
         lambda user, theme_code, cache=None, snapshot_cache=None: theme_flow_map.get(theme_code),
     )
     monkeypatch.setattr(
-        service_module,
+        fund_flow_filter_service,
         "get_theme_flow_filter_snapshot",
         lambda theme_code, **kwargs: theme_snapshot_map.get(theme_code),
     )

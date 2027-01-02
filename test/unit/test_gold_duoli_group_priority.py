@@ -307,20 +307,28 @@ def test_same_theme_increase_filters_before_post_add_profit_rate_ranking(monkeyp
         fund_info_map=fund_info_map,
         estimated_change_map=estimated_change_map,
     )
+    # 资金面过滤取数已收口到公共服务，需在公共服务模块内打桩
+    from src.service.公共服务 import fund_flow_filter_service
+
     monkeypatch.setattr(
         service_module,
         "get_latest_realtime_index_heat",
         lambda user, index_code, cache=None: 50.0,
     )
     monkeypatch.setattr(
-        service_module,
+        fund_flow_filter_service,
+        "get_latest_realtime_index_heat",
+        lambda user, index_code, cache=None: 50.0,
+    )
+    monkeypatch.setattr(
+        fund_flow_filter_service,
         "get_latest_realtime_index_main_net_inflow",
         lambda user, index_code, cache=None: -100_000_000.0 if index_code == "399001" else 100_000_000.0,
     )
     monkeypatch.setattr(
-        service_module,
+        fund_flow_filter_service,
         "get_index_main_net_inflow_filter_snapshot",
-        lambda user, index_code, cache=None, positive_days_window=10, min_positive_days=5, inflow_sum_window=3: {
+        lambda user, index_code, cache=None, positive_days_window=10, min_positive_days=5, inflow_sum_window=3, **kwargs: {
             "index_code": index_code,
             "positive_days_window": positive_days_window,
             "min_positive_days": min_positive_days,

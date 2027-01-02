@@ -188,14 +188,15 @@ def get_index_main_net_inflow_filter_snapshot(
     positive_days_window: int = 10,
     min_positive_days: int = 5,
     inflow_sum_window: int = 3,
+    positive_day_min_amount: float = 0.0,
 ) -> Optional[Dict[str, Any]]:
     """
     获取指数净流入过滤快照。
 
-    当前策略采用三层确认：
-    1. 当前交易日主力净流入 > 0
-    2. 过去 10 个交易日里，至少 5 个交易日主力净流入 > 0
-    3. 过去 3 个交易日主力净流入合计 > 0
+    当前策略采用三层确认（阈值为 positive_day_min_amount，默认 0 表示“为正”）：
+    1. 当前交易日主力净流入 > positive_day_min_amount
+    2. 过去 10 个交易日里，至少 5 个交易日主力净流入 > positive_day_min_amount
+    3. 过去 3 个交易日主力净流入合计 > positive_day_min_amount
 
     若接口无法提供足够历史点位，调用方可按兼容逻辑自行放行/降级。
     """
@@ -255,7 +256,7 @@ def get_index_main_net_inflow_filter_snapshot(
         "positive_days_window": positive_days_window,
         "min_positive_days": min_positive_days,
         "positive_days_available": len(positive_values) >= positive_days_window,
-        "positive_days_count": sum(1 for value in positive_values if value > 0),
+        "positive_days_count": sum(1 for value in positive_values if value > positive_day_min_amount),
         "inflow_sum_window": inflow_sum_window,
         "inflow_sum_available": len(inflow_sum_values) >= inflow_sum_window,
         "recent_inflow_sum": sum(inflow_sum_values) if inflow_sum_values else None,

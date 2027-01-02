@@ -33,6 +33,7 @@ from src.service.大数据.加仓风向标服务 import save_fund_investment_ind
 from src.service.大数据.删除高频加仓基金到自选组合 import remove_infrequent_funds_from_group
 from src.service.大数据.删除大数定律基金到自选组合 import remove_unqualified_funds_from_lln_group
 from src.service.大数据.删除智投平台基金到自选组合 import remove_unqualified_funds_from_group
+from src.service.大数据.自选组合历史镜像 import mirror_favorite_groups
 from src.service.数据同步.sync_sub_account_asset import sync_sub_account_daily_asset
 from src.service.数据同步.sync_sub_account_fund_asset import sync_sub_account_fund_asset_daily
 from src.service.数据同步.sync_total_account_fund_asset import sync_total_account_fund_asset_daily
@@ -57,6 +58,9 @@ def handler(event, context):
     remove_unqualified_funds_from_lln_group(user=DEFAULT_USER, group_name="大数定律")
     add_qualified_funds_to_group(user=DEFAULT_USER, group_name="智投平台")
     remove_unqualified_funds_from_group(user=DEFAULT_USER, group_name="智投平台")
+
+    # 把以上组合的最终结果按交易日镜像进历史回溯表，供后续回测
+    mirror_favorite_groups(user=DEFAULT_USER)
 
     # 2. 资产和交易数据同步
     try:

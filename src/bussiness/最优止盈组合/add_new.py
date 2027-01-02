@@ -49,7 +49,7 @@ def add_new_funds(user: User, sub_account_name: str = "最优止盈", total_budg
     """
     新增基金（最小集成落地版）：
     - fund_num: 本次最多买入的基金只数（默认1）
-    - spread_days: 将total_budget按交易天数摊薄（默认20），仅在未显式传入amount时生效
+    - spread_days: 将total_budget按交易天数摊薄（默认5），仅在未显式传入amount时生效
     """
     extra = {"account": getattr(user,'mobile_phone',None) or getattr(user,'account',None), "sub_account_name": sub_account_name, "action": "optimal_add_new", "fund_num": fund_num, "spread_days": spread_days}
     logger.info(f"开始为用户 {user.customer_name} 执行新增基金操作，总预算：{total_budget}元，fund_num={fund_num}, spread_days={spread_days}", extra=extra)

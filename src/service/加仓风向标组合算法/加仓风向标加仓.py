@@ -251,6 +251,8 @@ def increase_funds(user: User, sub_account_name: str, total_budget: float, amoun
 
         fund_code = asset.fund_code
         fund_name = fi.fund_name
+        # 统一日志前缀，确保每条检查日志都能定位到具体基金
+        fund_tag = f"{fund_name}({fund_code})"
 
         if group_keys:
             keys = [key for key, _ in group_keys]
@@ -275,40 +277,40 @@ def increase_funds(user: User, sub_account_name: str, total_budget: float, amoun
         
         # 检查步骤1: 5日均值判定
         if not nav5_gate(fi, prefixed_name, fund_code, logger):
-            logger.info(f"[检查失败] 步骤1-5日均值判定未通过")
+            logger.info(f"[检查失败] {fund_tag} 步骤1-5日均值判定未通过")
             continue
-        logger.info(f"[检查通过] 步骤1-5日均值判定 ✓")
+        logger.info(f"[检查通过] {fund_tag} 步骤1-5日均值判定 ✓")
 
         # 检查步骤2: 公共排名检查
         rank_100 = getattr(fi, "rank_100day", None)
         rank_30 = getattr(fi, "rank_30day", None)
         if not isinstance(rank_100, (int, float)) or not isinstance(rank_30, (int, float)):
-            logger.info(f"[检查失败] 步骤2-排名数据缺失 (rank_100day={rank_100}, rank_30day={rank_30})")
+            logger.info(f"[检查失败] {fund_tag} 步骤2-排名数据缺失 (rank_100day={rank_100}, rank_30day={rank_30})")
             continue
         if rank_100 < 20 or rank_100 > 90 or rank_30 < 5:
-            logger.info(f"[检查失败] 步骤2-排名条件不满足 (期望 20≤rank_100day≤90 且 rank_30day≥5，实际 {rank_100},{rank_30})")
+            logger.info(f"[检查失败] {fund_tag} 步骤2-排名条件不满足 (期望 20≤rank_100day≤90 且 rank_30day≥5，实际 {rank_100},{rank_30})")
             continue
-        logger.info(f"[检查通过] 步骤2-公共排名检查 ✓ (rank_100day={rank_100}, rank_30day={rank_30})")
+        logger.info(f"[检查通过] {fund_tag} 步骤2-公共排名检查 ✓ (rank_100day={rank_100}, rank_30day={rank_30})")
 
         # 检查步骤3: 百分位排名检查
         try:
             _, season_item_rank, season_item_sc = get_fund_growth_rate(fi, '3Y')
             _, month_item_rank, month_item_sc = get_fund_growth_rate(fi, 'Y')
         except Exception as e:
-            logger.info(f"[检查失败] 步骤3-获取百分位排名数据异常: {e}")
+            logger.info(f"[检查失败] {fund_tag} 步骤3-获取百分位排名数据异常: {e}")
             continue
         
         if not season_item_rank or not season_item_sc or season_item_sc == 0 \
            or not month_item_rank or not month_item_sc or month_item_sc == 0:
-            logger.info(f"[检查失败] 步骤3-百分位排名数据不可用 (season: rank={season_item_rank}, sc={season_item_sc}; month: rank={month_item_rank}, sc={month_item_sc})")
+            logger.info(f"[检查失败] {fund_tag} 步骤3-百分位排名数据不可用 (season: rank={season_item_rank}, sc={season_item_sc}; month: rank={month_item_rank}, sc={month_item_sc})")
             continue
 
         month_rank_rate = float(month_item_rank) / float(month_item_sc)
         season_rank_rate = float(season_item_rank) / float(season_item_sc)
         if month_rank_rate > 0.75 or season_rank_rate > 0.75:
-            logger.info(f"[检查失败] 步骤3-百分位排名过高 (month={month_rank_rate:.2%}, season={season_rank_rate:.2%}，阈值≤75%)")
+            logger.info(f"[检查失败] {fund_tag} 步骤3-百分位排名过高 (month={month_rank_rate:.2%}, season={season_rank_rate:.2%}，阈值≤75%)")
             continue
-        logger.info(f"[检查通过] 步骤3-百分位排名检查 ✓ (month={month_rank_rate:.2%}, season={season_rank_rate:.2%})")
+        logger.info(f"[检查通过] {fund_tag} 步骤3-百分位排名检查 ✓ (month={month_rank_rate:.2%}, season={season_rank_rate:.2%})")
 
         # 检查步骤4: 单个基金仓位限制（≤15%组合资产）
         safe_asset_value = _safe_float(getattr(asset, "asset_value", 0.0), 0.0)
@@ -316,20 +318,20 @@ def increase_funds(user: User, sub_account_name: str, total_budget: float, amoun
             position_ratio = safe_asset_value / current_total_asset * 100.0
             if position_ratio > 15.0:
                 logger.info(
-                    f"[检查失败] 步骤4-单个基金仓位占比过高 (占比={position_ratio:.2f}% > 15.00%，"
+                    f"[检查失败] {fund_tag} 步骤4-单个基金仓位占比过高 (占比={position_ratio:.2f}% > 15.00%，"
                     f"单基金市值={safe_asset_value:.2f}，组合总市值={current_total_asset:.2f})"
                 )
                 continue
             logger.info(
-                f"[检查通过] 步骤4-单个基金仓位限制 ✓ (占比={position_ratio:.2f}% ≤ 15.00%，"
+                f"[检查通过] {fund_tag} 步骤4-单个基金仓位限制 ✓ (占比={position_ratio:.2f}% ≤ 15.00%，"
                 f"单基金市值={safe_asset_value:.2f}，组合总市值={current_total_asset:.2f})"
             )
 
         # 检查步骤5: 组合总资产限制（加仓后≤总预算）
         if current_total_asset + buy_amount > float(total_budget):
-            logger.info(f"[检查失败] 步骤5-组合总资产超限 (当前={current_total_asset:.2f} + 加仓={buy_amount:.2f} > 总预算={total_budget:.2f})")
+            logger.info(f"[检查失败] {fund_tag} 步骤5-组合总资产超限 (当前={current_total_asset:.2f} + 加仓={buy_amount:.2f} > 总预算={total_budget:.2f})")
             continue
-        logger.info(f"[检查通过] 步骤5-组合总资产限制 ✓ (当前={current_total_asset:.2f} + 加仓={buy_amount:.2f} ≤ 总预算={total_budget:.2f})")
+        logger.info(f"[检查通过] {fund_tag} 步骤5-组合总资产限制 ✓ (当前={current_total_asset:.2f} + 加仓={buy_amount:.2f} ≤ 总预算={total_budget:.2f})")
 
         # 记录过滤条件检查结果
         filter_checks = []
@@ -355,18 +357,18 @@ def increase_funds(user: User, sub_account_name: str, total_budget: float, amoun
         prev_trade_record = has_buy_submission_on_dates(user, sub_account_no, fund_code, prev_trade_day)
         if prev_trade_record:
             state = getattr(prev_trade_record, "app_state_text", None) or getattr(prev_trade_record, "status", None)
-            logger.info(f"[检查失败] 步骤6-不连续交易守卫触发 (nav_date={nav_date_str}, 状态={state})")
+            logger.info(f"[检查失败] {fund_tag} 步骤6-不连续交易守卫触发 (nav_date={nav_date_str}, 状态={state})")
             continue
-        logger.info(f"[检查通过] 步骤6-不连续交易守卫 ✓ (nav_date={nav_date_str})")
+        logger.info(f"[检查通过] {fund_tag} 步骤6-不连续交易守卫 ✓ (nav_date={nav_date_str})")
 
         # 步骤7: 当日不重复交易：检查今天是否有有效买入/定投
         today = datetime.date.today()
         today_trade_record = has_buy_submission_on_dates(user, sub_account_no, fund_code, today)
         if today_trade_record:
             state = getattr(today_trade_record, "app_state_text", None) or getattr(today_trade_record, "status", None)
-            logger.info(f"[检查失败] 步骤7-当日不重复交易触发 (today={today}, 状态={state})")
+            logger.info(f"[检查失败] {fund_tag} 步骤7-当日不重复交易触发 (today={today}, 状态={state})")
             continue
-        logger.info(f"[检查通过] 步骤7-当日不重复交易 ✓ (today={today})")
+        logger.info(f"[检查通过] {fund_tag} 步骤7-当日不重复交易 ✓ (today={today})")
 
         # 先尝试风向标路径（仅对风向标标的）
         if in_wind_vane:

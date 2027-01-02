@@ -164,6 +164,8 @@ const taskDialogTitle = ref('新增定时任务')
 const taskSubmitting = ref(false)
 const editingTaskId = ref<number | null>(null)
 const taskFormRef = ref<FormInstance>()
+// 后端返回的任务名相关错误（如 FC 触发器命名/重名），在「任务名」字段下方红字展示
+const taskNameServerError = ref('')
 const taskForm = reactive({
   task_name: '',
   strategy_key: '',
@@ -375,8 +377,31 @@ const validateCronExpression = (value: string) => {
   return ''
 }
 
+// 任务名会直接作为阿里云 FC 触发器名，需满足 FC 命名规则：
+// 英文字母开头，仅含字母/数字/下划线/短划线，长度 1~128。
+const fcTriggerNamePattern = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/
+
+const validateTaskName = (value: string) => {
+  const name = value.trim()
+  if (!name) {
+    return '请输入任务名'
+  }
+  if (!fcTriggerNamePattern.test(name)) {
+    return '任务名将作为阿里云 FC 触发器名：仅支持英文/数字/下划线(_)/短划线(-)，需以英文字母开头，长度不超过 128，不支持中文与空格'
+  }
+  return ''
+}
+
 const taskFormRules: FormRules = {
-  task_name: [{ required: true, message: '请输入任务名', trigger: ['blur', 'change'] }],
+  task_name: [
+    {
+      validator: (_rule, value, callback) => {
+        const errorMessage = validateTaskName(String(value ?? ''))
+        callback(errorMessage ? new Error(errorMessage) : undefined)
+      },
+      trigger: ['blur', 'change']
+    }
+  ],
   policy: [{ required: true, message: '请输入函数名', trigger: ['blur', 'change'] }],
   handler: [{ required: true, message: '请输入处理器', trigger: ['blur', 'change'] }],
   display_priority: [
@@ -723,6 +748,7 @@ const resetTaskForm = () => {
   taskForm.description = ''
   taskForm.is_enabled = true
   taskForm.display_priority = 100
+  taskNameServerError.value = ''
   nextTick(() => taskFormRef.value?.clearValidate())
 }
 
@@ -748,6 +774,7 @@ const openEditTaskDialog = (task: ScheduledTask) => {
   taskForm.description = task.description || ''
   taskForm.is_enabled = task.is_enabled
   taskForm.display_priority = Number(task.display_priority ?? 100)
+  taskNameServerError.value = ''
   taskDialogVisible.value = true
   nextTick(() => taskFormRef.value?.clearValidate())
 }
@@ -772,9 +799,9 @@ const buildTaskRequestPayload = () => {
 
 const submitTask = async () => {
   try {
+    taskNameServerError.value = ''
     const isValid = await taskFormRef.value?.validate().catch(() => false)
     if (!isValid) {
-      ElMessage.error('请先修正表单校验错误')
       return
     }
     taskSubmitting.value = true
@@ -789,7 +816,18 @@ const submitTask = async () => {
     ElMessage.success(editingTaskId.value ? '任务已更新并生效' : '任务已创建并生效')
   } catch (error) {
     console.error('Submit task error:', error)
-    ElMessage.error('保存任务失败，请检查 cron 或 payload JSON 格式')
+    const responseData = (error as any)?.response?.data
+    const serverMessage =
+      responseData?.error ||
+      responseData?.message ||
+      (error as any)?.message ||
+      '保存任务失败，请检查 cron 或 payload JSON 格式'
+    // 任务名相关的错误（FC 命名规则/重名等）在「任务名」字段下方红字提示；其它错误用轻提示
+    if (responseData?.field === 'task_name') {
+      taskNameServerError.value = String(serverMessage)
+    } else {
+      ElMessage.error(String(serverMessage))
+    }
   } finally {
     taskSubmitting.value = false
   }
@@ -1347,8 +1385,12 @@ onMounted(async () => {
 
     <el-dialog v-model="taskDialogVisible" :title="taskDialogTitle" width="min(720px, 92vw)" destroy-on-close>
       <el-form ref="taskFormRef" :model="taskForm" :rules="taskFormRules" label-width="120px" status-icon>
-        <el-form-item label="任务名" prop="task_name">
-          <el-input v-model="taskForm.task_name" placeholder="例如 redeem_gold_portfolio_13918199137" />
+        <el-form-item label="任务名" prop="task_name" :error="taskNameServerError || undefined">
+          <el-input
+            v-model="taskForm.task_name"
+            placeholder="例如 redeem_gold_portfolio_13918199137"
+            @input="taskNameServerError = ''"
+          />
         </el-form-item>
         <el-form-item label="交易策略">
           <el-select v-model="taskForm.strategy_key" placeholder="可选：选择交易策略" clearable @change="applyStrategySelection">

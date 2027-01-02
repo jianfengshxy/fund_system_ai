@@ -13,6 +13,27 @@ from src.common.logger import get_logger
 logger = get_logger(__name__)
 
 
+def _format_fc_error(response) -> str:
+    """把 FC OpenAPI 的错误响应整理为可读信息，优先取 Message/Code。"""
+    detail = response.text[:2000] if response.text else ""
+    code = message = None
+    try:
+        payload = response.json()
+        if isinstance(payload, dict):
+            code = payload.get("Code") or payload.get("code")
+            message = payload.get("Message") or payload.get("message")
+    except Exception:
+        pass
+    parts = [f"FC OpenAPI 调用失败 status={response.status_code}"]
+    if code:
+        parts.append(f"Code={code}")
+    if message:
+        parts.append(f"Message={message}")
+    if not message and detail:
+        parts.append(f"body={detail}")
+    return " ".join(parts)
+
+
 class FcOpenApiClient:
     def __init__(
         self,
@@ -67,7 +88,7 @@ class FcOpenApiClient:
         if raw_response:
             return response
         if response.status_code >= 400:
-            raise RuntimeError(f"FC OpenAPI 调用失败 status={response.status_code} body={response.text[:2000]}")
+            raise RuntimeError(_format_fc_error(response))
         if not response.text:
             return None
         try:

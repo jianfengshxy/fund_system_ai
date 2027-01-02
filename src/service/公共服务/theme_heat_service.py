@@ -38,7 +38,8 @@ def get_latest_realtime_theme_snapshot(
 
     说明：
       - heat_score 来自评分口径（SCOREDATE）
-      - flow 来自实时行情口径（DEALTIME）
+      - flow 来自实时行情口径（DEALTIME），即当日主力净流入
+      - rm_netflowxl 为资金热度榜滚动口径（RM_NETFLOWXL），仅供热度参考
     """
     if not theme_code:
         return None
@@ -65,7 +66,7 @@ def get_latest_realtime_theme_snapshot(
                     or (getattr(bi, "CHANCE_ZJRD", None) if bi else None)
                 ),
                 "latest_flow": _safe_float(getattr(rt, "FLOW", None) if rt else None),
-                "latest_main_net_inflow": _safe_float(getattr(bi, "RM_NETFLOWXL", None) if bi else None),
+                "latest_rm_netflowxl": _safe_float(getattr(bi, "RM_NETFLOWXL", None) if bi else None),
             }
     except Exception:
         snapshot = None

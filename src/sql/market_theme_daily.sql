@@ -8,11 +8,18 @@
 -- 2. 对主题接口独有字段单独扩展，避免拿“近端快照字段”硬塞进指数同名字段导致混淆。
 -- 3. 当前接口拿不到的字段先预留，与指数表口径保持一致，后续补数时无需改表。
 --
--- 主题字段口径说明：
+-- 主题字段口径说明（资金方向判断统一以“主力”口径为准，供回测使用）：
 --   heat_score          ← CHANCE_ZJRD，主题“资金热度评分”，是 0-100 分值，不是金额
---   main_net_inflow     ← RM_NETFLOWXL，主题“主力资金净流入金额”，不是当日总净流入
---   main_net_inflow_pct ← RM_NETFLOWXL_PCT，主力净流入占比(%)
---   flow                ← FLOW，当日总净流入金额
+--   main_flow_in        ← MAIN_FLOW_IN，当日主力流入金额
+--   main_flow_out       ← MAIN_FLOW_OUT，当日主力流出金额
+--   main_net_inflow     ← 当日主力净流入金额 = MAIN_FLOW_IN − MAIN_FLOW_OUT = FLOW；
+--                          与 market_index_daily.main_net_inflow 同名同义；正=净流入，负=净流出；
+--                          即 App 主题页“资金净流入”展示口径，回测的资金方向以此为准。
+--   flow                ← FLOW，上游原始字段，与 main_net_inflow 同值，保留以兼容上游口径
+--   rm_netflowxl        ← RM_NETFLOWXL，主题“资金热度榜”口径的滚动累计主力净流入；
+--                          恒为正、量级远大于单日金额，且与 heat_score/CHANCE_ZJRD 同源同步。
+--                          仅适合做热度/排名参考，严禁当作单日资金净流入使用。
+--   rm_netflowxl_pct    ← RM_NETFLOWXL_PCT，与 heat_score 同源的滚动口径分值/占比，非当日金额占比
 --   flow_w / flow_m / flow_q   ← 近 1 周 / 近 1 月 / 近 1 季净流入金额
 --   sumflow_w / sumflow_m / sumflow_q
 --                        ← 周 / 月 / 季累计净流入金额，和 flow_w/m/q 同为区间口径，保留原字段避免误读
@@ -27,7 +34,7 @@ CREATE TABLE IF NOT EXISTS market_theme_daily (
     -- 与 market_index_daily 同名同义字段
     price                 DECIMAL(12,4) DEFAULT NULL COMMENT '收盘点位/主题点位',
     trade_amount          DECIMAL(20,2) DEFAULT NULL COMMENT '成交额，当前主题接口通常取不到，预留与指数表一致口径',
-    main_net_inflow       DECIMAL(20,2) DEFAULT NULL COMMENT '主力净流入金额，对应 RM_NETFLOWXL；正数=净流入，负数=净流出；不是当日总净流入',
+    main_net_inflow       DECIMAL(20,2) DEFAULT NULL COMMENT '当日主力净流入金额 = MAIN_FLOW_IN − MAIN_FLOW_OUT = FLOW，与 market_index_daily.main_net_inflow 同名同义；正=净流入，负=净流出；回测资金方向以此为准',
     change_pct            DECIMAL(10,4) DEFAULT NULL COMMENT '日涨跌幅(%)',
     change_w              DECIMAL(10,4) DEFAULT NULL COMMENT '近5个交易日涨跌幅(%)',
     change_m              DECIMAL(10,4) DEFAULT NULL COMMENT '近22个交易日涨跌幅(%)',
@@ -63,14 +70,16 @@ CREATE TABLE IF NOT EXISTS market_theme_daily (
     risk_gll              DECIMAL(10,4) DEFAULT NULL COMMENT '概率风险评分，对应 RISK_GLL',
     risk_jzd              DECIMAL(10,4) DEFAULT NULL COMMENT '阶段风险评分，对应 RISK_JZD',
     risk_yjd              DECIMAL(10,4) DEFAULT NULL COMMENT '预警风险评分，对应 RISK_YJD',
-    flow                  DECIMAL(20,2) DEFAULT NULL COMMENT '当日总净流入金额，对应 FLOW；不是主力口径',
+    flow                  DECIMAL(20,2) DEFAULT NULL COMMENT 'FLOW：上游原始字段，与 main_net_inflow 同值（当日主力净流入金额），保留以兼容上游口径',
     flow_w                DECIMAL(20,2) DEFAULT NULL COMMENT '近1周净流入金额，对应 FLOW_W',
     flow_m                DECIMAL(20,2) DEFAULT NULL COMMENT '近1月净流入金额，对应 FLOW_M',
     flow_q                DECIMAL(20,2) DEFAULT NULL COMMENT '近1季净流入金额，对应 FLOW_Q',
     sumflow_w             DECIMAL(20,2) DEFAULT NULL COMMENT '近1周累计净流入金额，对应 SUMFLOW_W；保留上游原字段口径',
     sumflow_m             DECIMAL(20,2) DEFAULT NULL COMMENT '近1月累计净流入金额，对应 SUMFLOW_M；保留上游原字段口径',
     sumflow_q             DECIMAL(20,2) DEFAULT NULL COMMENT '近1季累计净流入金额，对应 SUMFLOW_Q；保留上游原字段口径',
-    main_net_inflow_pct   DECIMAL(10,4) DEFAULT NULL COMMENT '主力净流入占比(%)，对应 RM_NETFLOWXL_PCT',
+    main_net_inflow_pct   DECIMAL(10,4) DEFAULT NULL COMMENT '历史遗留列：原 RM_NETFLOWXL_PCT（滚动口径），已迁移至 rm_netflowxl_pct，不再写入',
+    rm_netflowxl          DECIMAL(20,2) DEFAULT NULL COMMENT 'RM_NETFLOWXL：资金热度榜口径的滚动累计主力净流入，恒为正、量级远大于单日金额，与 heat_score 同源；仅热度/排名参考，非单日净流入',
+    rm_netflowxl_pct      DECIMAL(10,4) DEFAULT NULL COMMENT 'RM_NETFLOWXL_PCT：与 heat_score 同源的滚动口径分值/占比，非当日金额占比',
     fct_xlflow            DECIMAL(12,6) DEFAULT NULL COMMENT '资金流因子值，对应 FCT_XLFLOW；是特征值，不是金额',
     main_flow_in          DECIMAL(20,2) DEFAULT NULL COMMENT '主力流入金额，对应 MAIN_FLOW_IN',
     main_flow_out         DECIMAL(20,2) DEFAULT NULL COMMENT '主力流出金额，对应 MAIN_FLOW_OUT',

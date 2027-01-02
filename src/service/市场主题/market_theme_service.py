@@ -44,7 +44,7 @@ class MarketThemeService:
         self._ensure_tables_exist()
 
     def _ensure_tables_exist(self) -> None:
-        """确保主题静态表和日频表存在。"""
+        """确保主题静态表和日频表存在，并补齐新增列。"""
         sql_dir = Path(root_dir) / "src" / "sql"
         for file_name in ("market_theme_static.sql", "market_theme_daily.sql"):
             sql_path = sql_dir / file_name
@@ -53,6 +53,66 @@ class MarketThemeService:
                 continue
             sql = sql_path.read_text(encoding="utf-8")
             self._db.execute_query(sql)
+        self._migrate_theme_net_inflow_columns()
+
+    def _migrate_theme_net_inflow_columns(self) -> None:
+        """
+        老表升级（幂等）：把 main_net_inflow 还原为“当日主力净流入”，并迁出滚动热度口径。
+
+        背景：main_net_inflow 本应与 market_index_daily 同名同义（当日主力净流入），
+        但历史写入端误将主题“资金热度榜”滚动口径的 RM_NETFLOWXL 塞入，形成陷阱列。
+
+        迁移步骤（仅在新列不存在时执行一次）：
+          1. 新增 rm_netflowxl / rm_netflowxl_pct 承接滚动口径
+          2. 把历史 main_net_inflow / main_net_inflow_pct（实为滚动值）迁出到新列
+          3. main_net_inflow 回填为当日口径 flow（= MAIN_FLOW_IN − MAIN_FLOW_OUT）
+        """
+        conn = self._db.get_connection()
+        cursor = None
+        try:
+            cursor = conn.cursor()
+            upgrades = [
+                (
+                    "rm_netflowxl",
+                    "ALTER TABLE market_theme_daily ADD COLUMN rm_netflowxl DECIMAL(20,2) DEFAULT NULL "
+                    "COMMENT 'RM_NETFLOWXL：资金热度榜口径滚动累计主力净流入，恒为正，仅热度参考，非单日净流入' "
+                    "AFTER main_net_inflow_pct",
+                ),
+                (
+                    "rm_netflowxl_pct",
+                    "ALTER TABLE market_theme_daily ADD COLUMN rm_netflowxl_pct DECIMAL(10,4) DEFAULT NULL "
+                    "COMMENT 'RM_NETFLOWXL_PCT：滚动口径主力净流入占比' AFTER rm_netflowxl",
+                ),
+            ]
+            added = []
+            for column, alter_sql in upgrades:
+                cursor.execute("SHOW COLUMNS FROM market_theme_daily LIKE %s", (column,))
+                if cursor.fetchone() is None:
+                    cursor.execute(alter_sql)
+                    added.append(column)
+                    logger.info(f"market_theme_daily 新增列 {column}")
+
+            if added:
+                # 历史 main_net_inflow / main_net_inflow_pct 实为滚动口径，先迁出到新列
+                cursor.execute(
+                    "UPDATE market_theme_daily SET rm_netflowxl = main_net_inflow "
+                    "WHERE rm_netflowxl IS NULL AND main_net_inflow IS NOT NULL"
+                )
+                cursor.execute(
+                    "UPDATE market_theme_daily SET rm_netflowxl_pct = main_net_inflow_pct "
+                    "WHERE rm_netflowxl_pct IS NULL AND main_net_inflow_pct IS NOT NULL"
+                )
+                # main_net_inflow 回填为当日主力净流入（与 flow 同值）
+                cursor.execute("UPDATE market_theme_daily SET main_net_inflow = flow")
+                logger.info(
+                    "market_theme_daily main_net_inflow 口径迁移完成："
+                    "滚动值→rm_netflowxl，当日主力净流入→main_net_inflow"
+                )
+            conn.commit()
+        finally:
+            if cursor is not None:
+                cursor.close()
+            self._db.disconnect(conn)
 
     @staticmethod
     def _split_csv(raw: str) -> List[str]:
@@ -84,14 +144,14 @@ class MarketThemeService:
         sql = (
             "INSERT INTO market_theme_daily ("
             "theme_code, trade_date, price, change_pct, change_w, change_m, change_q, change_y, "
-            "pe_ttm, pb, flow, flow_w, flow_m, flow_q, sumflow_w, sumflow_m, sumflow_q, mflow_w, "
+            "pe_ttm, pb, flow, main_net_inflow, flow_w, flow_m, flow_q, sumflow_w, sumflow_m, sumflow_q, mflow_w, "
             "main_flow_in, main_flow_out, retail_flow_in, retail_flow_out, "
             "main_flow_in_pct, main_flow_out_pct, retail_flow_in_pct, retail_flow_out_pct, "
             "inflow_days, outflow_days, up_days, down_days, avg_20d, max_60d, "
             "index_value, self_about_count, deal_time, score_date"
             ") VALUES ("
             "%s, %s, %s, %s, %s, %s, %s, %s, "
-            "%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
+            "%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
             "%s, %s, %s, %s, %s, %s, %s, %s, "
             "%s, %s, %s, %s, %s, %s, "
             "%s, %s, %s, %s"
@@ -105,6 +165,7 @@ class MarketThemeService:
             "pe_ttm = COALESCE(VALUES(pe_ttm), pe_ttm), "
             "pb = COALESCE(VALUES(pb), pb), "
             "flow = COALESCE(VALUES(flow), flow), "
+            "main_net_inflow = COALESCE(VALUES(main_net_inflow), main_net_inflow), "
             "flow_w = COALESCE(VALUES(flow_w), flow_w), "
             "flow_m = COALESCE(VALUES(flow_m), flow_m), "
             "flow_q = COALESCE(VALUES(flow_q), flow_q), "
@@ -139,7 +200,7 @@ class MarketThemeService:
             "INSERT INTO market_theme_daily ("
             "theme_code, trade_date, heat_score, chance_all, chance_jqd, chance_szqs, "
             "risk_all, risk_gll, risk_jzd, risk_yjd, pep100, pbp100, "
-            "main_net_inflow, main_net_inflow_pct, fct_xlflow, score_date"
+            "rm_netflowxl, rm_netflowxl_pct, fct_xlflow, score_date"
             ") VALUES ("
             "%s, %s, %s, %s, %s, %s, "
             "%s, %s, %s, %s, %s, %s, "
@@ -155,8 +216,8 @@ class MarketThemeService:
             "risk_yjd = COALESCE(VALUES(risk_yjd), risk_yjd), "
             "pep100 = COALESCE(VALUES(pep100), pep100), "
             "pbp100 = COALESCE(VALUES(pbp100), pbp100), "
-            "main_net_inflow = COALESCE(VALUES(main_net_inflow), main_net_inflow), "
-            "main_net_inflow_pct = COALESCE(VALUES(main_net_inflow_pct), main_net_inflow_pct), "
+            "rm_netflowxl = COALESCE(VALUES(rm_netflowxl), rm_netflowxl), "
+            "rm_netflowxl_pct = COALESCE(VALUES(rm_netflowxl_pct), rm_netflowxl_pct), "
             "fct_xlflow = COALESCE(VALUES(fct_xlflow), fct_xlflow), "
             "score_date = COALESCE(VALUES(score_date), score_date)"
         )
@@ -307,6 +368,8 @@ class MarketThemeService:
                     item.Y,
                     item.PETTM,
                     item.PB,
+                    item.FLOW,
+                    # main_net_inflow：当日主力净流入，与 flow 同值（= MAIN_FLOW_IN − MAIN_FLOW_OUT）
                     item.FLOW,
                     item.FLOW_W,
                     item.FLOW_M,
